@@ -10,6 +10,7 @@ export async function migrate(url = process.env.DATABASE_URL) {
   try {
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`);
     await client.query("SELECT pg_advisory_lock(727274)");
+    await ensureAppRole(client);
     const dir = join(process.cwd(), "db/migrations");
     const done = new Set((await client.query("SELECT name FROM schema_migrations")).rows.map((r) => r.name));
     for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
@@ -30,6 +31,25 @@ export async function migrate(url = process.env.DATABASE_URL) {
     await client.query("SELECT pg_advisory_unlock(727274)").catch(() => {});
     await client.end();
   }
+}
+
+/**
+ * On managed Postgres (Render, Neon, RDS...) there is no superuser to run db/bootstrap.sql, so the
+ * owner creates the non-owner runtime role itself, using the password from APP_DATABASE_URL or APP_DB_PASSWORD.
+ */
+async function ensureAppRole(client: Client) {
+  const exists = (await client.query(`SELECT 1 FROM pg_roles WHERE rolname = 'wn_app'`)).rowCount;
+  if (exists) return;
+  const pw = appDbPassword();
+  if (!pw) throw new Error("Role wn_app is missing. Run db/bootstrap.sql, or set APP_DB_PASSWORD so it can be created.");
+  await client.query(`CREATE ROLE wn_app LOGIN NOBYPASSRLS PASSWORD ${client.escapeLiteral(pw)}`);
+  console.log("created role wn_app");
+}
+
+function appDbPassword() {
+  if (process.env.APP_DB_PASSWORD) return process.env.APP_DB_PASSWORD;
+  const u = process.env.APP_DATABASE_URL;
+  return u ? decodeURIComponent(new URL(u).password) : null;
 }
 
 if (process.argv[1]?.endsWith("migrate.ts")) {

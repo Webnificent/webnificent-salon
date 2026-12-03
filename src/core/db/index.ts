@@ -13,9 +13,20 @@ pg.types.setTypeParser(20, (v) => Number(v));
 type Pools = { app: Pool; system: Pool };
 const g = globalThis as unknown as { __wnPools?: Pools };
 
+/** APP_DATABASE_URL, or DATABASE_URL with the wn_app role and APP_DB_PASSWORD swapped in (managed hosting). */
+export function appDatabaseUrl() {
+  if (process.env.APP_DATABASE_URL) return process.env.APP_DATABASE_URL;
+  const owner = process.env.DATABASE_URL, pw = process.env.APP_DB_PASSWORD;
+  if (!owner || !pw) return undefined;
+  const u = new URL(owner);
+  u.username = "wn_app";
+  u.password = pw;
+  return u.toString();
+}
+
 function pools(): Pools {
   if (!g.__wnPools) {
-    const app = process.env.APP_DATABASE_URL;
+    const app = appDatabaseUrl();
     const system = process.env.DATABASE_URL;
     if (!app || !system) throw new Error("APP_DATABASE_URL and DATABASE_URL must be set");
     g.__wnPools = {

@@ -1,0 +1,38 @@
+# Render Blueprint: one web service + one Postgres database.
+# Dashboard → New → Blueprint → pick this repo. Free plans are fine for a demo.
+services:
+  - type: web
+    name: webnificent
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    # Render gives the service its URL in RENDER_EXTERNAL_URL; use it unless APP_URL is set (custom domain).
+    startCommand: export APP_URL="${APP_URL:-$RENDER_EXTERNAL_URL}" && pnpm deploy:prepare && pnpm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase: { name: webnificent-db, property: connectionString }
+      - key: APP_DB_PASSWORD
+        generateValue: true
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: PLATFORM_HOSTS
+        value: localhost
+      - key: RUN_JOBS_IN_PROCESS
+        value: "1"
+      - key: EMAIL_PROVIDER
+        value: console
+      - key: SMS_PROVIDER
+        value: console
+databases:
+  - name: webnificent-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "16"

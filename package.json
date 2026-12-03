@@ -10,7 +10,8 @@
     "seed": "tsx --env-file=.env scripts/seed.ts",
     "worker": "tsx --env-file=.env scripts/worker.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "deploy:prepare": "tsx scripts/migrate.ts && tsx scripts/seed.ts"
   },
   "author": "",
   "license": "ISC",
