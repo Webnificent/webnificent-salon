@@ -101,13 +101,23 @@ export function BookingFlow(p: BookingFlowProps) {
     });
   }
 
+  const order = ["services", "staff", "time", "details"] as const;
+  const reached = order.indexOf(step);
+  // earlier steps are always clickable; "Team" also once a service is chosen
+  const canGo = (i: number) => i < reached || (i === 1 && selected.length > 0);
   const Steps = !p.reschedule && (
     <ol className="mb-5 flex gap-1 text-xs font-medium">
-      {(["services", "staff", "time", "details"] as const).map((s, i) => (
-        <li key={s} className={`flex-1 rounded-full py-1 text-center ${step === s ? "text-white" : "bg-gray-100 text-gray-500"}`} style={step === s ? accent : undefined}>
-          {i + 1}. {s === "services" ? "Services" : s === "staff" ? "Team" : s === "time" ? "Time" : "Details"}
-        </li>
-      ))}
+      {order.map((s, i) => {
+        const label = `${i + 1}. ${s === "services" ? "Services" : s === "staff" ? "Team" : s === "time" ? "Time" : "Details"}`;
+        const current = step === s;
+        return (
+          <li key={s} className="flex-1">
+            <button type="button" disabled={!current && !canGo(i)} onClick={() => setStep(s)} aria-current={current ? "step" : undefined}
+              className={`w-full rounded-full py-1 text-center ${current ? "text-white" : canGo(i) ? "bg-gray-200 text-gray-800 hover:bg-gray-300" : "bg-gray-100 text-gray-400"}`}
+              style={current ? accent : undefined}>{label}</button>
+          </li>
+        );
+      })}
     </ol>
   );
 
@@ -118,6 +128,7 @@ export function BookingFlow(p: BookingFlowProps) {
 
       {step === "services" && (
         <div>
+          {selected.length === 0 && <p className="mb-3 text-sm text-gray-600">Tap a service to choose it, then press <strong>Continue</strong>.</p>}
           {categories.length > 1 && (
             <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1 text-sm">
               {["all", ...categories].map((c) => (
