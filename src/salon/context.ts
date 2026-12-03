@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { type Db, system, withTenant, withUser } from "@/core/db";
-import { getSession, requireUser, setActiveSalon, type SessionUser } from "@/core/auth/session";
+import { getSession, requireUser, setActiveSalon, type SessionUser, assertWritable } from "@/core/auth/session";
 import { type Feature, resolveFeatures, subscriptionUsable } from "@/core/features";
 import { assertCan, can, type Permission, type Role } from "@/core/rbac";
 import { ForbiddenError, UserError } from "@/core/errors";
@@ -57,7 +57,7 @@ async function loadCtx(user: SessionUser, salonId: string): Promise<SalonCtx | n
       user, salon, role: m.role, staffId: m.staff_id, features, plan,
       usable: subscriptionUsable(salon.subscription_status, salon.trial_ends_at, salon.current_period_end),
       can: (p) => can(m.role, p),
-      db: (fn) => withTenant(salonId, user.userId, fn),
+      db: (fn) => withTenant(salonId, user.userId, fn, { readOnly: user.readOnly }),
     };
   });
 }
@@ -81,6 +81,7 @@ export const requireSalon = cache(async (): Promise<SalonCtx> => {
 
 export async function salonAction(permission?: Permission, feature?: Feature) {
   const ctx = await requireSalon();
+  assertWritable(ctx.user);
   if (permission) assertCan(ctx.role, permission);
   if (feature && !ctx.features.has(feature)) throw new ForbiddenError("This feature isn't included in your plan.");
   if (!ctx.usable && permission !== "billing.manage") {

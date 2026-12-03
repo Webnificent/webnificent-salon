@@ -1,4 +1,5 @@
 "use server";
+import { assertWritable } from "@/core/auth/session";
 
 import { revalidatePath } from "next/cache";
 import { type ActionState, safe, str } from "@/core/action";
@@ -13,6 +14,7 @@ import { cookies } from "next/headers";
 export async function startMfaAction(): Promise<ActionState> {
   return safe(async () => {
     const u = await requireUser();
+    assertWritable(u);
     const secret = newMfaSecret();
     // pending secret lives in a short-lived httpOnly cookie, sealed, until confirmed with a code
     (await cookies()).set("wn_mfa_setup", sealSecret(secret), { httpOnly: true, sameSite: "strict", maxAge: 600, path: "/account", secure: process.env.NODE_ENV === "production" });
@@ -25,6 +27,7 @@ export async function startMfaAction(): Promise<ActionState> {
 export async function confirmMfaAction(_: ActionState, f: FormData): Promise<ActionState> {
   return safe(async () => {
     const u = await requireUser();
+    assertWritable(u);
     const c = (await cookies()).get("wn_mfa_setup")?.value;
     if (!c) throw new UserError("Setup expired. Start again.");
     const secret = openSecret(c);
@@ -40,6 +43,7 @@ export async function confirmMfaAction(_: ActionState, f: FormData): Promise<Act
 export async function disableMfaAction(_: ActionState, f: FormData): Promise<ActionState> {
   return safe(async () => {
     const u = await requireUser();
+    assertWritable(u);
     const row = await system.one<{ password_hash: string | null; mfa_secret: string | null }>(`SELECT password_hash, mfa_secret FROM users WHERE id = $1`, [u.userId]);
     if (!(await verifyPassword(row.password_hash, String(f.get("password") ?? "")))) throw new UserError("Password is incorrect.");
     if (row.mfa_secret && !(await checkTotp(openSecret(row.mfa_secret), str(f, "code")))) throw new UserError("Code is incorrect.");
@@ -53,6 +57,7 @@ export async function disableMfaAction(_: ActionState, f: FormData): Promise<Act
 export async function changePasswordAction(_: ActionState, f: FormData): Promise<ActionState> {
   return safe(async () => {
     const u = await requireUser();
+    assertWritable(u);
     const row = await system.one<{ password_hash: string | null }>(`SELECT password_hash FROM users WHERE id = $1`, [u.userId]);
     if (!(await verifyPassword(row.password_hash, String(f.get("current") ?? "")))) throw new UserError("Current password is incorrect.");
     if (f.get("password") !== f.get("confirm")) throw new UserError("New passwords don't match.");

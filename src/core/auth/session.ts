@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { system } from "../db";
 import { randomToken, sha256 } from "../crypto";
+import { UserError } from "../errors";
 
 export const SESSION_COOKIE = "wn_session";
 const SESSION_DAYS = 14;
@@ -16,6 +17,8 @@ export type SessionUser = {
   mfaEnabled: boolean;
   mfaPending: boolean;
   activeSalonId: string | null;
+  /** view-only demo session: every change is refused */
+  readOnly: boolean;
 };
 
 export async function clientIp() {
@@ -23,13 +26,13 @@ export async function clientIp() {
   return h.get("x-forwarded-for")?.split(",")[0].trim() || h.get("x-real-ip") || null;
 }
 
-export async function createSession(userId: string, opts: { mfaPending: boolean; activeSalonId?: string | null }) {
+export async function createSession(userId: string, opts: { mfaPending: boolean; activeSalonId?: string | null; readOnly?: boolean }) {
   const token = randomToken();
   const h = await headers();
   await system.query(
-    `INSERT INTO sessions (id, user_id, mfa_pending, active_salon_id, user_agent, ip, expires_at)
-     VALUES ($1,$2,$3,$4,$5,$6, now() + ($7 || ' days')::interval)`,
-    [sha256(token), userId, opts.mfaPending, opts.activeSalonId ?? null, h.get("user-agent")?.slice(0, 300) ?? null, await clientIp(), String(SESSION_DAYS)],
+    `INSERT INTO sessions (id, user_id, mfa_pending, active_salon_id, user_agent, ip, expires_at, read_only)
+     VALUES ($1,$2,$3,$4,$5,$6, now() + ($7 || ' days')::interval, $8)`,
+    [sha256(token), userId, opts.mfaPending, opts.activeSalonId ?? null, h.get("user-agent")?.slice(0, 300) ?? null, await clientIp(), String(SESSION_DAYS), opts.readOnly ?? false],
   );
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -45,9 +48,9 @@ export const getSession = cache(async (): Promise<SessionUser | null> => {
   if (!token) return null;
   const row = await system.maybe<{
     id: string; user_id: string; email: string; name: string; is_super_admin: boolean;
-    mfa_enabled: boolean; mfa_pending: boolean; active_salon_id: string | null;
+    mfa_enabled: boolean; mfa_pending: boolean; active_salon_id: string | null; read_only: boolean;
   }>(
-    `SELECT s.id, s.user_id, u.email, u.name, u.is_super_admin, u.mfa_enabled, s.mfa_pending, s.active_salon_id
+    `SELECT s.id, s.user_id, u.email, u.name, u.is_super_admin, u.mfa_enabled, s.mfa_pending, s.active_salon_id, s.read_only
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.id = $1 AND s.expires_at > now()`,
     [sha256(token)],
@@ -55,7 +58,7 @@ export const getSession = cache(async (): Promise<SessionUser | null> => {
   if (!row) return null;
   return {
     sessionId: row.id, userId: row.user_id, email: row.email, name: row.name, isSuperAdmin: row.is_super_admin,
-    mfaEnabled: row.mfa_enabled, mfaPending: row.mfa_pending, activeSalonId: row.active_salon_id,
+    mfaEnabled: row.mfa_enabled, mfaPending: row.mfa_pending, activeSalonId: row.active_salon_id, readOnly: row.read_only,
   };
 });
 
@@ -83,4 +86,11 @@ export async function destroySession() {
   const token = c.get(SESSION_COOKIE)?.value;
   if (token) await system.query(`DELETE FROM sessions WHERE id = $1`, [sha256(token)]);
   c.delete(SESSION_COOKIE);
+}
+
+export const DEMO_READ_ONLY_MESSAGE = "This is a view-only demo, so changes aren't saved. Start a free trial to try it with your own salon.";
+
+/** Refuse changes from view-only (demo) sessions. Call at the top of every action that writes. */
+export function assertWritable(u: Pick<SessionUser, "readOnly">) {
+  if (u.readOnly) throw new UserError(DEMO_READ_ONLY_MESSAGE, "read_only");
 }

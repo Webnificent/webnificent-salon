@@ -59,10 +59,10 @@ function wrap(c: PoolClient | Pool): Db {
   } as Db;
 }
 
-async function tx<T>(pool: Pool, settings: Record<string, string>, fn: (db: Db) => Promise<T>): Promise<T> {
+async function tx<T>(pool: Pool, settings: Record<string, string>, fn: (db: Db) => Promise<T>, readOnly = false): Promise<T> {
   const client = await pool.connect();
   try {
-    await client.query("BEGIN");
+    await client.query(readOnly ? "BEGIN READ ONLY" : "BEGIN");
     for (const [k, v] of Object.entries(settings)) {
       await client.query("SELECT set_config($1, $2, true)", [k, v]);
     }
@@ -80,9 +80,9 @@ async function tx<T>(pool: Pool, settings: Record<string, string>, fn: (db: Db) 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Run fn in a transaction whose every query is confined (by Postgres RLS) to one salon. */
-export async function withTenant<T>(salonId: string, userId: string | null, fn: (db: Db) => Promise<T>): Promise<T> {
+export async function withTenant<T>(salonId: string, userId: string | null, fn: (db: Db) => Promise<T>, opts?: { readOnly?: boolean }): Promise<T> {
   if (!UUID.test(salonId)) throw new Error("withTenant: invalid salon id");
-  return tx(pools().app, { "app.salon_id": salonId, "app.user_id": userId ?? "" }, fn);
+  return tx(pools().app, { "app.salon_id": salonId, "app.user_id": userId ?? "" }, fn, opts?.readOnly);
 }
 
 /** RLS-confined transaction scoped only to a user (lists that user's own memberships). */

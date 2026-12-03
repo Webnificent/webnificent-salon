@@ -13,6 +13,8 @@ export async function safe(fn: () => Promise<ActionState | void>): Promise<Actio
   } catch (e) {
     if (isRedirect(e)) throw e;
     if (e instanceof UserError) return { error: e.message };
+    // read-only transaction (view-only demo session) attempted a write
+    if ((e as { code?: string })?.code === "25006") return { error: "This is a view-only demo, so changes aren't saved." };
     if (e instanceof ZodError) {
       const fieldErrors: Record<string, string> = {};
       for (const i of e.issues) fieldErrors[i.path.join(".")] ??= i.message;

@@ -72,7 +72,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             Your subscription is inactive, so changes are paused. <Link href="/app/billing" className="font-semibold underline">Update billing</Link>
           </div>
         )}
-        {ctx.usable && trialDays != null && trialDays <= 14 && (
+        {ctx.user.readOnly ? (
+          <div className="bg-brand px-4 py-2 text-center text-sm text-white">
+            You're viewing a demo salon. Look around freely; changes aren't saved. <Link href="/signup" className="font-semibold underline">Start your own free trial</Link>
+          </div>
+        ) : ctx.usable && trialDays != null && trialDays <= 14 && (
           <div className="bg-accent-soft px-4 py-2 text-center text-sm text-ink">
             {trialDays > 0 ? `${trialDays} day${trialDays === 1 ? "" : "s"} left in your free trial.` : "Your trial ends today."}{" "}
             {ctx.can("billing.manage") && <Link href="/app/billing" className="font-semibold text-accent underline">Choose a plan</Link>}

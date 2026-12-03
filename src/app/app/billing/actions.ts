@@ -1,4 +1,5 @@
 "use server";
+import { assertWritable } from "@/core/auth/session";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -12,6 +13,7 @@ export async function changePlanAction(_: ActionState, f: FormData): Promise<Act
   let url: string | null = null;
   const r = await safe(async () => {
     const ctx = await requireSalon();
+    assertWritable(ctx.user);
     assertCan(ctx.role, "billing.manage");
     url = await changePlan(ctx.salon.id, str(f, "plan"), ctx.user.userId);
     revalidatePath("/app", "layout");
@@ -24,6 +26,7 @@ export async function changePlanAction(_: ActionState, f: FormData): Promise<Act
 export async function cancelAction(_: ActionState, f: FormData): Promise<ActionState> {
   return safe(async () => {
     const ctx = await requireSalon();
+    assertWritable(ctx.user);
     assertCan(ctx.role, "billing.manage");
     if (str(f, "confirm").toUpperCase() !== "CANCEL") throw new UserError("Type CANCEL to confirm.");
     await cancelSubscription(ctx.salon.id, ctx.user.userId);
@@ -36,6 +39,7 @@ export async function smsAction(_: ActionState, f: FormData): Promise<ActionStat
   let url: string | null = null;
   const r = await safe(async () => {
     const ctx = await requireSalon();
+    assertWritable(ctx.user);
     assertCan(ctx.role, "billing.manage");
     url = await buySmsCredits(ctx.salon.id, int(f, "bundle"), ctx.user.userId);
     revalidatePath("/app/billing");
