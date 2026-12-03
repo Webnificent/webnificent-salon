@@ -41,6 +41,8 @@ export function BookingFlow(p: BookingFlowProps) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [cat, setCat] = useState<string>("all");
+  // until the client picks a date themselves, skip forward past days with nothing free (e.g. today after closing)
+  const [autoDays, setAutoDays] = useState(14);
 
   const chosen = p.services.filter((s) => selected.includes(s.id));
   const total = chosen.reduce((a, s) => a + s.price_pence, 0);
@@ -54,9 +56,18 @@ export function BookingFlow(p: BookingFlowProps) {
     let cancelled = false;
     setSlots(null);
     const q = new URLSearchParams({ date, services: selected.join(","), ...(staffId ? { staff: staffId } : {}), ...(p.reschedule ? { manage: p.reschedule.token } : {}) });
-    fetch(`/api/book/${p.slug}/slots?${q}`).then((r) => r.json()).then((d) => { if (!cancelled) setSlots(d.slots ?? []); }).catch(() => !cancelled && setSlots([]));
+    fetch(`/api/book/${p.slug}/slots?${q}`).then((r) => r.json()).then((d) => {
+      if (cancelled) return;
+      const list: Slot[] = d.slots ?? [];
+      if (list.length === 0 && autoDays > 0) {
+        setAutoDays((n) => n - 1);
+        setDate(DateTime.fromISO(date).plus({ days: 1 }).toISODate()!);
+        return;
+      }
+      setSlots(list);
+    }).catch(() => !cancelled && setSlots([]));
     return () => { cancelled = true; };
-  }, [step, date, selected, staffId, p.slug, p.reschedule]);
+  }, [step, date, selected, staffId, p.slug, p.reschedule]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const days = Array.from({ length: Math.min(p.windowDays + 1, 60) }, (_, i) => today.plus({ days: i }));
   const accent = { backgroundColor: p.brand };
@@ -158,7 +169,7 @@ export function BookingFlow(p: BookingFlowProps) {
               const iso = d.toISODate()!;
               const on = iso === date;
               return (
-                <button key={iso} type="button" onClick={() => setDate(iso)} className={`flex w-14 shrink-0 flex-col items-center rounded-xl border py-2 text-xs ${on ? "border-transparent text-white" : "border-gray-200 bg-white"}`} style={on ? accent : undefined}>
+                <button key={iso} type="button" onClick={() => { setAutoDays(0); setDate(iso); }} className={`flex w-14 shrink-0 flex-col items-center rounded-xl border py-2 text-xs ${on ? "border-transparent text-white" : "border-gray-200 bg-white"}`} style={on ? accent : undefined}>
                   <span>{d.toFormat("ccc")}</span><span className="text-lg font-bold">{d.day}</span><span>{d.toFormat("LLL")}</span>
                 </button>
               );
