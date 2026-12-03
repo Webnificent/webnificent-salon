@@ -20,6 +20,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <div className="mt-4 flex justify-between text-sm">
         <Link href="/forgot-password" className="link">Forgot password?</Link>
         <Link href="/signup" className="link">Start a free trial</Link>
+        {process.env.DEMO_MODE === "1" && <a href="/demo" className="link font-semibold">View the demo salon →</a>}
       </div>
     </div>
   );

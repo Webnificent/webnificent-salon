@@ -35,5 +35,5 @@ export function isPlatformHost(host: string | null) {
 export const RESERVED_SLUGS = new Set([
   "app", "admin", "api", "login", "logout", "signup", "register", "account", "book", "embed", "pricing", "about",
   "help", "support", "terms", "privacy", "reset-password", "forgot-password", "static", "assets", "_next", "pay",
-  "manage", "widget", "www", "mail", "blog", "status", "webnificent", "dashboard", "portal", "salons", "favicon.ico",
+  "manage", "widget", "demo", "www", "mail", "blog", "status", "webnificent", "dashboard", "portal", "salons", "favicon.ico",
 ]);

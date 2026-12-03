@@ -25,6 +25,9 @@ services:
         generateValue: true
       - key: PLATFORM_HOSTS
         value: localhost
+      # public demo: /demo signs visitors straight in to the demo salon. Remove before real salons use this deployment.
+      - key: DEMO_MODE
+        value: "1"
       - key: RUN_JOBS_IN_PROCESS
         value: "1"
       - key: EMAIL_PROVIDER
