@@ -11,6 +11,8 @@ export type TemplateKey =
   | "booking_cancelled"
   | "deposit_request"
   | "payment_receipt"
+  | "payment_request"
+  | "review_request"
   | "waitlist_offer";
 
 type Tpl = { subject?: string; body: string };
@@ -60,6 +62,21 @@ export const DEFAULT_TEMPLATES: Record<TemplateKey, { email: Tpl; sms?: Tpl; lab
     email: {
       subject: "Receipt from {{salon}}",
       body: "Hi {{first_name}},\n\nThank you for your payment of {{amount}}.\n\nAppointment: {{date}} at {{time}}\n{{services}}\nRef: {{ref}}\n{{vat_line}}\n\n{{salon}}",
+    },
+  },
+  payment_request: {
+    label: "Card payment link",
+    email: {
+      subject: "Payment for your appointment at {{salon}}",
+      body: "Hi {{first_name}},\n\nYou can pay {{amount}} for your appointment on {{date}} at {{time}} securely by card here:\n{{pay_url}}\n\nThank you,\n{{salon}}",
+    },
+    sms: { body: "{{salon}}: pay {{amount}} for your appointment by card here: {{pay_url}}" },
+  },
+  review_request: {
+    label: "Review request",
+    email: {
+      subject: "How was your visit to {{salon}}?",
+      body: "Hi {{first_name}},\n\nThank you for visiting {{salon}}. We'd love to hear how it went. It only takes a moment:\n{{review_url}}\n\nYour review helps other clients find us.\n\n{{salon}}",
     },
   },
   waitlist_offer: {
@@ -128,6 +145,7 @@ export async function queueAppointmentNotice(
     services_short: a.services.join(", "),
     ref: a.ref,
     manage_url: `${appUrl()}/manage/${a.manage_token}`,
+    review_url: `${appUrl()}/manage/${a.manage_token}?review=1#review`,
     booking_url: `${appUrl()}/${salon.slug}`,
     policy: salon.cancellation_policy ?? "",
     deposit: money(a.deposit_pence, salon.currency),
@@ -141,7 +159,7 @@ export async function queueAppointmentNotice(
 
   const channels: ("email" | "sms")[] = [];
   if (salon.features.has("email_notifications") && a.email && (key !== "booking_reminder" || salon.email_reminders)) channels.push("email");
-  const smsKeys: TemplateKey[] = ["booking_reminder", "booking_rescheduled", "booking_cancelled", "waitlist_offer", "booking_confirmed"];
+  const smsKeys: TemplateKey[] = ["payment_request", "booking_reminder", "booking_rescheduled", "booking_cancelled", "waitlist_offer", "booking_confirmed"];
   if (salon.features.has("sms_notifications") && salon.sms_reminders && smsKeys.includes(key) && def.sms && toE164(a.phone)) {
     // SMS confirmations only for confirmations of bookings made by the salon would be noisy: limit to reminders & changes
     if (key !== "booking_confirmed") channels.push("sms");
@@ -217,3 +235,14 @@ export async function deliverDueNotifications(limit = 50) {
   return batch.length;
 }
 
+
+/** Ask the client for a review a couple of hours after their appointment ends (once per appointment). */
+export async function queueReviewRequest(db: Db, appointmentId: string) {
+  const s = await db.one<{ review_requests: boolean }>(`SELECT review_requests FROM salons WHERE id = app_salon_id()`);
+  if (!s.review_requests) return 0;
+  const already = await db.maybe(`SELECT 1 FROM notifications WHERE appointment_id = $1 AND key = 'review_request' AND status <> 'cancelled'`, [appointmentId]);
+  if (already) return 0;
+  const a = await db.one<{ ends_at: Date }>(`SELECT ends_at FROM appointments WHERE id = $1`, [appointmentId]);
+  const when = new Date(Math.max(Date.now(), a.ends_at.getTime()) + 2 * 3600_000);
+  return queueAppointmentNotice(db, appointmentId, "review_request", { scheduledFor: when });
+}

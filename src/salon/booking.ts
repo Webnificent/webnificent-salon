@@ -5,25 +5,37 @@ import { resolveFeatures, subscriptionUsable } from "@/core/features";
 import { candidateStarts, computeSlots, loadDay, planAt, type Slot } from "./availability";
 import { createAppointment, rescheduleAppointment, setAppointmentStatus } from "./appointments";
 import { startOnlinePayment } from "./payments";
+import { canTakeCards } from "./connect";
+import { findOffer, offerDiscount, type Offer } from "./marketing";
+import { stripe } from "@/core/billing/stripe";
 import { dayStart } from "./time";
 
 export type BookingSalon = {
   id: string; name: string; slug: string; timezone: string; currency: string; slot_interval_min: number; booking_lead_min: number;
   booking_window_days: number; cancel_notice_hours: number; cancellation_policy: string | null; allow_guest_booking: boolean;
-  new_client_deposit_percent: number; booking_enabled: boolean; stripe_account_id: string | null; payments_enabled: boolean;
+  new_client_deposit_percent: number; booking_enabled: boolean; stripe_account_id: string | null; stripe_charges_enabled: boolean; payments_enabled: boolean;
   subscription_status: string; trial_ends_at: Date | null; features: Set<string>;
 };
 
 export async function bookingSalon(db: Db): Promise<BookingSalon> {
   const s = await db.one<Omit<BookingSalon, "features"> & { plan_code: string }>(
     `SELECT id, name, slug, timezone, currency, slot_interval_min, booking_lead_min, booking_window_days, cancel_notice_hours,
-            cancellation_policy, allow_guest_booking, new_client_deposit_percent, booking_enabled, stripe_account_id, payments_enabled,
+            cancellation_policy, allow_guest_booking, new_client_deposit_percent, booking_enabled, stripe_account_id, stripe_charges_enabled, payments_enabled,
             subscription_status, trial_ends_at, plan_code
        FROM salons WHERE id = app_salon_id()`,
   );
   const plan = await db.one<{ features: string[] }>(`SELECT features FROM plans WHERE code = $1`, [s.plan_code]);
   const ov = await db.query<{ feature: string; enabled: boolean }>(`SELECT feature, enabled FROM salon_feature_overrides`);
   return { ...s, features: resolveFeatures(plan.features, ov) };
+}
+
+/**
+ * Whether online deposits can be asked for. In test mode (no Stripe keys) they always work so the
+ * flow can be tried; live, the salon must have switched them on and finished Stripe setup.
+ */
+export function depositsLive(s: Pick<BookingSalon, "payments_enabled" | "stripe_account_id" | "stripe_charges_enabled">) {
+  if (!stripe()) return true;
+  return s.payments_enabled && canTakeCards(s);
 }
 
 export function onlineBookingOpen(s: BookingSalon) {
@@ -52,7 +64,10 @@ export async function bookingMenu(salonId: string) {
     const hours = await db.query<{ weekday: number; opens: string; closes: string }>(
       `SELECT weekday, to_char(opens,'HH24:MI') AS opens, to_char(closes,'HH24:MI') AS closes FROM opening_hours ORDER BY weekday, opens`,
     );
-    return { salon, services, staff, hours };
+    // don't promise a deposit step the salon can't take yet
+    const takesDeposits = salon.features.has("deposits") && salon.features.has("payments") && depositsLive(salon);
+    const shown = takesDeposits ? services : services.map((x) => ({ ...x, deposit_type: "none", deposit_value: 0 }));
+    return { salon, services: shown, staff, hours };
   });
 }
 
@@ -115,6 +130,8 @@ export const bookingRequest = z.object({
   marketingEmail: z.boolean().default(false),
   marketingSms: z.boolean().default(false),
   acceptPolicy: z.literal(true, { message: "Please accept the booking policy" }),
+  referrer: z.enum(["directory"]).optional(),
+  offerCode: z.string().trim().max(24).optional().default(""),
 });
 
 /**
@@ -171,8 +188,20 @@ export async function createOnlineBooking(salonId: string, raw: unknown, opts: {
     const nc = svc.find((s) => s.new_clients_only);
     if (nc && !isNew) throw new UserError(`${nc.name} is for new clients only.`);
     const priced = slot.items.map((it) => ({ ...svc.find((s) => s.id === it.serviceId)!, price_pence: it.price_pence }));
-    const canTakeDeposit = salon.features.has("deposits") && salon.features.has("payments") && (salon.payments_enabled || !process.env.STRIPE_SECRET_KEY);
-    const deposit = canTakeDeposit ? depositFor(priced, salon.new_client_deposit_percent, isNew) : 0;
+    // offer code: checked before anything is booked so the client can fix a typo
+    let offer: Offer | null = null;
+    let offerPence = 0;
+    if (req.offerCode && salon.features.has("marketing")) {
+      offer = await findOffer(db, req.offerCode);
+      if (!offer) throw new UserError("That offer code isn't recognised.");
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: salon.timezone });
+      const r = offerDiscount(offer, slot.items.reduce((a, it) => a + it.price_pence, 0), isNew, today);
+      if ("error" in r) throw new UserError(r.error);
+      offerPence = r.pence;
+    }
+    const canTakeDeposit = salon.features.has("deposits") && salon.features.has("payments") && depositsLive(salon);
+    const fullPrice = slot.items.reduce((a, it) => a + it.price_pence, 0);
+    const deposit = canTakeDeposit ? Math.min(depositFor(priced, salon.new_client_deposit_percent, isNew), fullPrice - offerPence) : 0;
 
     const appt = await createAppointment(db, {
       customerId: customer!.id,
@@ -184,6 +213,11 @@ export async function createOnlineBooking(salonId: string, raw: unknown, opts: {
       holdMinutes: deposit > 0 ? 30 : 0,
       actor: { userId: opts.userId ?? null, label: `${req.firstName} (online)` },
     });
+    if (req.referrer) await db.query(`UPDATE appointments SET referrer = $2 WHERE id = $1`, [appt.id, req.referrer]);
+    if (offer && offerPence > 0) {
+      await db.query(`UPDATE appointments SET discount_pence = $2, offer_id = $3 WHERE id = $1`, [appt.id, offerPence, offer.id]);
+      await db.query(`UPDATE offers SET uses = uses + 1 WHERE id = $1`, [offer.id]);
+    }
     const token = (await db.one<{ manage_token: string }>(`SELECT manage_token FROM appointments WHERE id = $1`, [appt.id])).manage_token;
     let payUrl: string | null = null;
     if (deposit > 0) {

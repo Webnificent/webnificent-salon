@@ -1,5 +1,6 @@
 "use server";
 
+import { submitReview } from "@/salon/reviews";
 import { ZodError } from "zod";
 import { system, withTenant } from "@/core/db";
 import { UserError } from "@/core/errors";
@@ -83,6 +84,18 @@ export async function payDepositAction(token: string): Promise<Result> {
       });
     });
     return { redirect: url };
+  } catch (e) {
+    return toResult(e);
+  }
+}
+
+export async function reviewAction(token: string, rating: number, comment: string): Promise<Result> {
+  try {
+    const ip = (await clientIp()) ?? "unknown";
+    if (!rateLimit(`review:${ip}`, 10, 10 * 60_000)) throw new UserError("Too many attempts. Please wait a few minutes.");
+    const a = await apptByToken(token);
+    await submitReview(a.salon_id, a.id, { rating, comment });
+    return { redirect: `/manage/${token}?reviewed=1#review` };
   } catch (e) {
     return toResult(e);
   }

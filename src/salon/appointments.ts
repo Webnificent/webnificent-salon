@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { type Db, isExclusionViolation, isUniqueViolation } from "@/core/db";
 import { UserError, NotFoundError } from "@/core/errors";
 import { busySegments, type PlannedItem } from "./availability";
-import { cancelQueued, queueAppointmentNotice, scheduleBookingMessages } from "./notifications";
+import { cancelQueued, queueAppointmentNotice, queueReviewRequest, scheduleBookingMessages } from "./notifications";
 
 export const STATUSES = ["pending_payment", "booked", "confirmed", "arrived", "in_progress", "completed", "cancelled", "no_show"] as const;
 export type Status = (typeof STATUSES)[number];
@@ -244,6 +244,7 @@ export async function setAppointmentStatus(
   } else {
     await db.query(`UPDATE appointments SET status = $2, hold_expires_at = NULL WHERE id = $1`, [appointmentId, next]);
     if (appt.status === "pending_payment" && next === "booked") await scheduleBookingMessages(db, appointmentId, { confirm: true });
+    if (next === "completed" && opts.notify !== false) await queueReviewRequest(db, appointmentId);
   }
   await logEvent(db, appointmentId, opts.actor, `status:${next}`, opts.reason ? { reason: opts.reason } : undefined);
 }

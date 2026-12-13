@@ -22,6 +22,10 @@ export type BookingFlowProps = {
   allowGuest: boolean;
   user: { name: string; email: string; phone: string | null } | null;
   loginHref: string;
+  /** where the client found the salon (e.g. the Webnificent directory), recorded on the booking */
+  referrer?: "directory";
+  /** show an offer code box (salons with marketing tools); prefilled from a campaign link */
+  offers?: { enabled: boolean; code?: string };
   book: (slug: string, payload: unknown) => Promise<{ error?: string; redirect?: string }>;
   /** reschedule mode: fixed services, returns chosen start */
   reschedule?: { token: string; serviceIds: string[]; staffId: string | null; onPick: (token: string, start: number) => Promise<{ error?: string; redirect?: string }> };
@@ -85,6 +89,8 @@ export function BookingFlow(p: BookingFlowProps) {
         firstName: String(form.get("firstName") ?? ""), lastName: String(form.get("lastName") ?? ""), email: String(form.get("email") ?? ""),
         phone: String(form.get("phone") ?? ""), notes: String(form.get("notes") ?? ""),
         marketingEmail: form.get("marketingEmail") === "on", marketingSms: form.get("marketingSms") === "on", acceptPolicy: form.get("acceptPolicy") === "on",
+        referrer: p.referrer,
+        offerCode: String(form.get("offerCode") ?? ""),
       });
       if (r.error) { setError(r.error); if (/taken|available/.test(r.error)) { setSlot(null); setStep("time"); } }
       else if (r.redirect) window.location.href = r.redirect;
@@ -208,6 +214,7 @@ export function BookingFlow(p: BookingFlowProps) {
             <p className="font-semibold">{DateTime.fromMillis(slot.start, { zone: p.tz }).toFormat("cccc d LLLL, HH:mm")}</p>
             <ul className="mt-1 text-gray-600">{chosen.map((s) => <li key={s.id}>{s.name} · {money(s.price_pence)}</li>)}</ul>
             {slot.staff.length > 0 && <p className="mt-1 text-gray-600">With {slot.staff.join(" & ")}</p>}
+            {p.offers?.code && <p className="mt-1 text-emerald-700">Offer {p.offers.code.toUpperCase()} will be applied when you book.</p>}
             <p className="mt-2 font-semibold">Total {money(total)}{depositGuess > 0 ? ` · deposit from ${money(depositGuess)} to secure` : ""}</p>
           </div>
           {!p.user && (
@@ -219,6 +226,9 @@ export function BookingFlow(p: BookingFlowProps) {
             <input name="email" type="email" required placeholder="Email" defaultValue={p.user?.email} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" autoComplete="email" />
             <input name="phone" type="tel" required placeholder="Mobile number" defaultValue={p.user?.phone ?? ""} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" autoComplete="tel" />
             <textarea name="notes" placeholder="Anything we should know? (optional)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm sm:col-span-2" />
+            {p.offers?.enabled && (
+              <input name="offerCode" defaultValue={p.offers.code ?? ""} placeholder="Offer code (optional)" maxLength={24} className="rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase sm:col-span-2" aria-label="Offer code" />
+            )}
           </div>
           <div className="space-y-2 text-sm">
             <label className="flex items-start gap-2"><input type="checkbox" name="acceptPolicy" required className="mt-0.5" /> <span>I agree to the booking and cancellation policy{p.policy ? `: ${p.policy}` : "."}</span></label>

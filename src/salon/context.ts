@@ -14,6 +14,10 @@ export type Salon = {
   cancel_notice_hours: number; cancellation_policy: string | null; allow_guest_booking: boolean;
   new_client_deposit_percent: number; no_show_fee_percent: number; email_reminders: boolean; sms_reminders: boolean;
   reminder_hours: number; payments_enabled: boolean; sms_credits: number; extra_locations: number;
+  stripe_account_id: string | null; stripe_charges_enabled: boolean; stripe_payouts_enabled: boolean;
+  stripe_details_submitted: boolean; stripe_requirements_due: string[]; stripe_connected_at: Date | null;
+  listed: boolean; city: string | null; listing_about: string | null; review_requests: boolean;
+  winback_enabled: boolean; winback_weeks: number; winback_offer_id: string | null; birthday_enabled: boolean; birthday_offer_id: string | null;
 };
 
 export type SalonCtx = {

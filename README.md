@@ -18,7 +18,7 @@ Platform administrators use `/admin`. Customers manage bookings through emailed 
 | Tenant isolation | Postgres row-level security on every salon table, enforced for the `wn_app` role |
 | Double bookings | `staff_busy` exclusion constraint (GiST), so two bookings can never overlap for one staff member, even under race conditions |
 | Auth | Argon2 passwords, TOTP MFA, hashed session tokens, lockout after failed attempts |
-| Payments | Stripe (subscriptions, Checkout deposits, Connect for salon payouts) |
+| Payments | Stripe (subscriptions, Checkout deposits and payment links, self-serve Connect onboarding for salon payouts) |
 | Email / SMS | Resend / Twilio, or console output in development |
 
 `src/core` holds the parts that are not salon-specific (tenancy, auth, RBAC, plan feature flags, billing, notifications, jobs). It is written so another Webnificent SaaS product (for example the driving-school software) can reuse it with its own domain folder next to `src/salon`.
@@ -77,10 +77,21 @@ Tests (use a separate `webnificent_test` database, created automatically): `pnpm
 
 ### Stripe
 
-- Create two webhook endpoints, both pointing to `https://<platform-domain>/api/stripe/webhook`:
-  - one for your account events (`checkout.session.completed`, `customer.subscription.*`, `invoice.*`), secret in `STRIPE_WEBHOOK_SECRET`
-  - one for Connect events ("Events on connected accounts"), secret in `STRIPE_CONNECT_WEBHOOK_SECRET`
-- Deposits are charged on the salon's connected Stripe account when `salons.stripe_account_id` is set, so money goes straight to the salon and Webnificent takes no commission. The self-serve "Connect with Stripe" onboarding button is not built yet (Phase 2); until then the account id is set by a platform admin.
+Until `STRIPE_SECRET_KEY` is set, everything runs in **test mode**: deposits use a built-in test checkout and "Set up card payments" opens a pretend Stripe sign-up, so the whole flow can be tried without keys.
+
+To go live:
+
+1. In Stripe, turn on **Connect** for the Webnificent account (Settings → Connect). Choose "Platform", and allow salons to use the **full Stripe dashboard** and pay their own Stripe fees.
+2. Copy the secret key into `STRIPE_SECRET_KEY`.
+3. Create two webhook endpoints, both pointing to `https://<platform-domain>/api/stripe/webhook`:
+   - one for your account events (`checkout.session.completed`, `customer.subscription.*`, `invoice.*`), secret in `STRIPE_WEBHOOK_SECRET`
+   - one for Connect events ("Events on connected accounts": `account.updated`, `account.application.deauthorized`, `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`), secret in `STRIPE_CONNECT_WEBHOOK_SECRET`
+
+How salons get paid (self-serve, Stripe Connect):
+
+- In **Settings → Card payments**, the salon owner presses **Set up card payments**. Webnificent creates a Stripe account for the salon and sends them to Stripe's hosted sign-up (business details, bank account, ID). When they come back, the status shows **Live** and online deposits switch on.
+- Client payments (deposits and the "card payment link" on an appointment) are direct charges on the salon's own Stripe account. Money goes straight to the salon, Stripe's fee is taken by Stripe, and Webnificent takes no commission. Refunds are made on the salon's account.
+- Until a salon's account can take cards, online deposits are not offered on its booking page.
 
 ### Custom booking domains
 

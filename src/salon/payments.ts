@@ -5,6 +5,7 @@ import { randomToken, sha256 } from "@/core/crypto";
 import { logEvent, setAppointmentStatus } from "./appointments";
 import { appUrl, queueAppointmentNotice } from "./notifications";
 import { money } from "./time";
+import { isTestAccount } from "./connect";
 
 export const METHOD_LABEL: Record<string, string> = {
   card_online: "Card (online)", card_terminal: "Card (in salon)", cash: "Cash", bank_transfer: "Bank transfer", other: "Other",
@@ -67,7 +68,10 @@ export async function refundPayment(db: Db, paymentId: string, amountPence: numb
   if (p.method === "card_online" && p.provider === "stripe" && p.provider_ref) {
     const s = stripe();
     if (!s) throw new UserError("Online card refunds need Stripe to be configured.");
-    const r = await s.refunds.create({ payment_intent: p.provider_ref, amount: amountPence });
+    // client payments are direct charges on the salon's own Stripe account, so refund them there
+    const acct = await db.one<{ stripe_account_id: string | null }>(`SELECT stripe_account_id FROM salons WHERE id = app_salon_id()`);
+    const r = await s.refunds.create({ payment_intent: p.provider_ref, amount: amountPence },
+      acct.stripe_account_id ? { stripeAccount: acct.stripe_account_id } : undefined);
     providerRef = r.id;
   }
   await db.query(
@@ -89,6 +93,7 @@ export async function startOnlinePayment(
   db: Db,
   input: { appointmentId: string; amountPence: number; kind: "deposit" | "payment"; salonName: string; currency: string; stripeAccountId: string | null; customerEmail: string | null; returnPath: string },
 ) {
+  if (stripe() && (!input.stripeAccountId || isTestAccount(input.stripeAccountId))) throw new UserError("This salon hasn't finished setting up card payments yet.");
   const a = await db.one<{ customer_id: string | null; ref: string }>(`SELECT customer_id, ref FROM appointments WHERE id = $1`, [input.appointmentId]);
   const stubToken = randomToken(18);
   const pay = await db.one<{ id: string }>(
@@ -109,7 +114,7 @@ export async function startOnlinePayment(
       cancel_url: `${appUrl()}${input.returnPath}?cancelled=1`,
       expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
     },
-    input.stripeAccountId ? { stripeAccount: input.stripeAccountId } : undefined,
+    { stripeAccount: input.stripeAccountId! },
   );
   return session.url!;
 }

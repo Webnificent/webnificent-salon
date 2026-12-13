@@ -4,11 +4,15 @@ import { requireSalon } from "@/salon/context";
 import { assertCan } from "@/core/rbac";
 import { WEEKDAYS } from "@/salon/staff";
 import { paymentsMode } from "@/core/billing/stripe";
-import { saveBookingRulesAction, saveDetailsAction, saveOpeningHoursAction, savePaymentsAction } from "./actions";
+import { resetTestConnectAction, saveBookingRulesAction, saveDetailsAction, saveOpeningHoursAction, savePaymentsAction } from "./actions";
+import { canTakeCards, connectState, describeRequirement, isTestAccount } from "@/salon/connect";
+import type { SalonCtx } from "@/salon/context";
+import { Badge } from "@/components/ui";
 
 export const metadata = { title: "Settings" };
 
-export default async function Settings() {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ payments?: string }> }) {
+  const sp = await searchParams;
   const ctx = await requireSalon();
   assertCan(ctx.role, "settings.manage");
   const s = ctx.salon;
@@ -62,19 +66,60 @@ export default async function Settings() {
         </ActionForm>
       </Card>
 
-      {ctx.features.has("payments") && (
-        <Card title="Payments">
-          <ActionForm action={savePaymentsAction} className="space-y-3">
-            {paymentsMode() === "stub" ? (
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Card payments are running in <strong>test mode</strong>. Deposits use a test checkout so you can try the full flow. Live card payments switch on once Webnificent's Stripe account is connected.</p>
-            ) : (
-              <p className="text-sm text-muted">Online deposits are taken by card through Stripe and paid out to your account.</p>
-            )}
-            <Checkbox name="payments_enabled" defaultChecked={s.payments_enabled} label="Take deposits and prepayments online" />
+      {ctx.features.has("payments") && <PaymentsCard ctx={ctx} notice={sp.payments} />}
+    </div>
+  );
+}
+
+function PaymentsCard({ ctx, notice }: { ctx: SalonCtx; notice?: string }) {
+  const s = ctx.salon;
+  const state = connectState(s);
+  const test = paymentsMode() === "stub";
+  const owner = ctx.can("billing.manage") && !ctx.user.readOnly;
+  const todo = [...new Set(s.stripe_requirements_due.map(describeRequirement))];
+  const badge = { not_started: <Badge tone="gray">Not set up</Badge>, in_progress: <Badge tone="amber">Setup not finished</Badge>,
+    action_needed: <Badge tone="amber">Stripe needs more details</Badge>, ready: <Badge tone="green">Live</Badge> }[state];
+  return (
+    <div id="payments" className="scroll-mt-4">
+      <Card title={<span className="flex items-center gap-2">Card payments {badge}</span>}>
+        <div className="space-y-4 text-sm">
+          {notice === "owner-only" && <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">Only the salon owner can set up card payments.</p>}
+          {notice === "back" && state === "ready" && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800">You&apos;re all set. Clients can now pay deposits by card, and the money goes straight to your bank.</p>}
+          {test && <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900"><strong>Test mode:</strong> no real money moves yet. You can try the whole setup and a deposit payment safely.</p>}
+
+          {state === "ready" ? (
+            <div className="space-y-1">
+              <p>Card payments are switched on. Deposits and payment links are paid straight into your own Stripe account and on to your bank.</p>
+              <p className="text-muted">Webnificent takes no commission. Stripe&apos;s standard card fee is the only charge.</p>
+              <div className="flex flex-wrap gap-2 pt-2">
+                {!test && <a href="https://dashboard.stripe.com/" target="_blank" rel="noreferrer" className="btn-secondary btn-sm">Open your Stripe dashboard</a>}
+                {test && owner && isTestAccount(s.stripe_account_id) && (
+                  <ActionForm action={resetTestConnectAction}><Submit className="btn-ghost btn-sm">Reset test setup</Submit></ActionForm>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p>Take deposits and card payments online, paid straight into your bank account. Setup is free and takes about 5 minutes with Stripe, the payment company used by millions of businesses.</p>
+              <ul className="space-y-1 text-muted">
+                <li>✓ No commission from Webnificent</li>
+                <li>✓ Payouts to your bank, usually within 2 to 3 working days</li>
+                <li>✓ Cut no-shows by asking new clients for a deposit</li>
+              </ul>
+              {todo.length > 0 && <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">Stripe still needs: {todo.join(", ")}.</p>}
+              {owner ? (
+                <a href="/app/settings/payments/connect" className="btn-primary inline-block">{state === "not_started" ? "Set up card payments" : "Continue setup with Stripe"}</a>
+              ) : <p className="text-muted">Ask the salon owner to set this up.</p>}
+            </div>
+          )}
+
+          <ActionForm action={savePaymentsAction} className="space-y-3 border-t border-line pt-4">
+            <Checkbox name="payments_enabled" defaultChecked={s.payments_enabled && canTakeCards(s)} label="Take deposits and prepayments online" />
+            <p className="text-xs text-muted">Set deposit amounts on each service, or a deposit for new clients under Online booking rules.</p>
             <Submit>Save</Submit>
           </ActionForm>
-        </Card>
-      )}
+        </div>
+      </Card>
     </div>
   );
 }

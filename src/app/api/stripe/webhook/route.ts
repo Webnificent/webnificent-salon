@@ -2,6 +2,7 @@ import type Stripe from "stripe";
 import { stripe } from "@/core/billing/stripe";
 import { handleBillingEvent } from "@/core/billing/subscriptions";
 import { completeOnlinePayment, failOnlinePayment } from "@/salon/payments";
+import { disconnectAccount, syncConnectAccount } from "@/salon/connect";
 
 /**
  * Stripe webhook. Configure two endpoints in Stripe pointing here: one for the platform account and
@@ -29,7 +30,9 @@ export async function POST(req: Request) {
       const cs = event.data.object as Stripe.Checkout.Session;
       if (cs.metadata?.payment_id) await failOnlinePayment(cs.metadata.payment_id);
     }
-    await handleBillingEvent(event);
+    if (event.type === "account.updated") await syncConnectAccount(event.data.object as Stripe.Account);
+    if (event.type === "account.application.deauthorized" && event.account) await disconnectAccount(event.account);
+    if (!event.account) await handleBillingEvent(event); // platform events only, not a salon's own Stripe account
   } catch (e) {
     console.error("stripe webhook", event.type, e);
     return new Response("Handler error", { status: 500 }); // Stripe retries
