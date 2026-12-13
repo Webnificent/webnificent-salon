@@ -9,7 +9,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return salon ? { title: { absolute: `Book online · ${salon.name}` }, description: salon.tagline ?? `Book your next appointment at ${salon.name}.` } : {};
 }
 
-export default async function SalonPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function SalonPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ from?: string }> }) {
   const { slug } = await params;
-  return <SalonBookingPage salon={await salonBySlug(slug)} basePath={`/${slug}`} />;
+  const { from } = await searchParams;
+  return <SalonBookingPage salon={await salonBySlug(slug)} basePath={`/${slug}`} referrer={from === "directory" ? "directory" : undefined} />;
 }

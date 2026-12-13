@@ -20,6 +20,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (ctx.can("staff.view")) items.push({ href: "/app/staff", label: "Team", icon: "team" });
   if (ctx.features.has("waitlist") && ctx.can("diary.manage_all")) items.push({ href: "/app/waitlist", label: "Waitlist", icon: "clock" });
   if (ctx.can("reports.view")) items.push({ href: "/app/reports", label: "Reports", icon: "chart" });
+  if (ctx.can("settings.manage")) items.push({ href: "/app/reviews", label: "Reviews", icon: "star" });
   if (ctx.can("settings.manage")) {
     items.push({ href: "/app/messages", label: "Messages", icon: "mail" });
     items.push({ href: "/app/booking-site", label: "Booking site", icon: "globe" });

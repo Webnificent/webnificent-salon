@@ -11,6 +11,7 @@ const FEATURES = [
   ["Clients that come back", "Full client history, allergies, notes, spend and visit tracking, with GDPR export and deletion tools."],
   ["Payments & checkout", "Deposits online, card or cash in the salon, split bills, refunds and end-of-day totals that add up."],
   ["Automatic reminders", "Confirmations, reminders and change notices by email and text, sent for you."],
+  ["Get found by new clients", "A free listing in the Webnificent salon directory, with verified reviews from real clients on your booking page."],
   ["Your whole team", "Rotas, working hours, holidays, individual diaries and the right access for every role."],
 ];
 
@@ -21,6 +22,7 @@ export default async function Home() {
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-5">
         <Logo />
         <nav className="flex items-center gap-2 text-sm">
+          <Link href="/salons" className="btn-ghost hidden sm:inline-flex">Find a salon</Link>
           <a href="#pricing" className="btn-ghost hidden sm:inline-flex">Pricing</a>
           <Link href="/login" className="btn-ghost">Sign in</Link>
           <Link href="/signup" className="btn-primary">Start free trial</Link>

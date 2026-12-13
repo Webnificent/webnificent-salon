@@ -6,11 +6,14 @@ import { system } from "@/core/db";
 import { bookingMenu, onlineBookingOpen } from "@/salon/booking";
 import { BookingFlow } from "./BookingFlow";
 import { bookAction } from "@/app/book-actions";
+import { publicReviews } from "@/salon/reviews";
+import { Stars } from "./Stars";
+import { fmtDate } from "@/salon/time";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** Public booking page shared by /{slug}, custom domains and the embeddable widget. */
-export async function SalonBookingPage({ salon, embed = false, basePath }: { salon: PublicSalon | null; embed?: boolean; basePath: string }) {
+export async function SalonBookingPage({ salon, embed = false, basePath, referrer }: { salon: PublicSalon | null; embed?: boolean; basePath: string; referrer?: "directory" }) {
   if (!salon) notFound();
   const menu = await bookingMenu(salon.id);
   const s = await getSession();
@@ -22,7 +25,7 @@ export async function SalonBookingPage({ salon, embed = false, basePath }: { sal
     <BookingFlow
       slug={salon.slug} salonName={salon.name} tz={salon.timezone} brand={brand} services={menu.services} staff={menu.staff}
       windowDays={menu.salon.booking_window_days} policy={menu.salon.cancellation_policy} allowGuest={menu.salon.allow_guest_booking}
-      user={user} loginHref={`/login?next=${encodeURIComponent(basePath)}`} book={bookAction}
+      user={user} loginHref={`/login?next=${encodeURIComponent(basePath)}`} book={bookAction} referrer={referrer}
     />
   ) : (
     <div className="rounded-xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-600">
@@ -31,6 +34,7 @@ export async function SalonBookingPage({ salon, embed = false, basePath }: { sal
   );
 
   if (embed) return <div className="min-h-screen bg-white p-4">{flow}</div>;
+  const reviews = await publicReviews(salon.id);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -42,6 +46,7 @@ export async function SalonBookingPage({ salon, embed = false, basePath }: { sal
             <h1 className="truncate text-2xl font-bold">{salon.name}</h1>
             {salon.tagline && <p className="text-sm text-white/85">{salon.tagline}</p>}
             {salon.address && <p className="mt-0.5 text-xs text-white/75">{salon.address}</p>}
+            {reviews.n > 0 && <a href="#reviews" className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-xs font-semibold text-gray-900"><Stars rating={reviews.rating!} size="text-xs" /> {reviews.rating!.toFixed(1)} · {reviews.n} review{reviews.n === 1 ? "" : "s"}</a>}
           </div>
           <Link href={`${basePath.replace(/\/$/, "")}/account`} className="hidden rounded-lg bg-white/15 px-3 py-1.5 text-sm font-medium hover:bg-white/25 sm:block">My bookings</Link>
         </div>
@@ -51,6 +56,41 @@ export async function SalonBookingPage({ salon, embed = false, basePath }: { sal
           <h2 className="mb-3 text-lg font-semibold">Book an appointment</h2>
           {flow}
         </section>
+        {salon.listing_about && (
+          <section className="rounded-xl border border-gray-200 bg-white p-4 text-sm">
+            <h3 className="mb-1 font-semibold">About {salon.name}</h3>
+            <p className="whitespace-pre-line text-gray-700">{salon.listing_about}</p>
+          </section>
+        )}
+        {reviews.n > 0 && (
+          <section id="reviews" className="rounded-xl border border-gray-200 bg-white p-4 text-sm">
+            <div className="flex flex-wrap items-center gap-4">
+              <div>
+                <p className="text-3xl font-bold">{reviews.rating!.toFixed(1)}</p>
+                <Stars rating={reviews.rating!} />
+                <p className="text-xs text-gray-500">{reviews.n} verified review{reviews.n === 1 ? "" : "s"}</p>
+              </div>
+              <ul className="min-w-40 flex-1 space-y-0.5 text-xs">
+                {reviews.dist.map((c, i) => (
+                  <li key={i} className="flex items-center gap-2"><span className="w-3">{5 - i}</span>
+                    <span className="h-1.5 flex-1 rounded-full bg-gray-100"><span className="block h-1.5 rounded-full bg-amber-400" style={{ width: `${reviews.n ? (c / reviews.n) * 100 : 0}%` }} /></span>
+                    <span className="w-6 text-right text-gray-500">{c}</span></li>
+                ))}
+              </ul>
+            </div>
+            <ul className="mt-4 divide-y divide-gray-100">
+              {reviews.latest.map((r) => (
+                <li key={r.id} className="py-3">
+                  <div className="flex items-center justify-between gap-2"><Stars rating={r.rating} /><span className="text-xs text-gray-500">{fmtDate(r.created_at, salon.timezone)}</span></div>
+                  {r.comment && <p className="mt-1 text-gray-800">{r.comment}</p>}
+                  <p className="mt-1 text-xs text-gray-500">{r.author_name}{r.staff ? ` · with ${r.staff}` : ""} · <span className="text-emerald-700">✓ Verified visit</span></p>
+                  {r.reply && <p className="mt-2 rounded-lg bg-gray-50 p-2 text-xs text-gray-700"><span className="font-medium">Reply from {salon.name}:</span> {r.reply}</p>}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-gray-500">Only clients who completed an appointment can leave a review.</p>
+          </section>
+        )}
         <section className="grid gap-4 sm:grid-cols-2">
           <div className="rounded-xl border border-gray-200 bg-white p-4 text-sm">
             <h3 className="mb-2 font-semibold">Opening hours</h3>

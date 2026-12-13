@@ -5,6 +5,7 @@ import { createSalonWithOwner } from "../src/salon/signup";
 import { createAppointment, planManualItems, setAppointmentStatus } from "../src/salon/appointments";
 import { recordPayment } from "../src/salon/payments";
 import { completeTestConnect } from "../src/salon/connect";
+import { publicName } from "../src/salon/reviews";
 
 /** Creates a super admin and a demo salon with team, services, clients and a week of bookings. */
 async function main() {
@@ -94,6 +95,38 @@ async function demoUpkeep() {
   if (!demo) return;
   // card payments: show the demo as connected (test mode only, never with live Stripe keys)
   if (!process.env.STRIPE_SECRET_KEY && !demo.stripe_account_id) await completeTestConnect(demo.id);
+  // salon directory: list the demo in Leeds
+  await system.query(
+    `UPDATE salons SET listed = true, city = 'Leeds',
+            listing_about = COALESCE(listing_about, 'Award-winning colour team in central Leeds. Balayage, lived-in blondes and precision cuts. Step-free access, 2 minutes from the station.')
+      WHERE id = $1 AND city IS NULL`, [demo.id]);
+  // verified reviews on some completed visits
+  if (!(await system.maybe(`SELECT 1 FROM reviews WHERE salon_id = $1`, [demo.id]))) {
+    const done = await system.query<{ id: string; customer_id: string; first_name: string; last_name: string | null; staff_id: string; ends_at: Date }>(
+      `SELECT a.id, a.customer_id, c.first_name, c.last_name, a.ends_at,
+              (SELECT staff_id FROM appointment_items i WHERE i.appointment_id = a.id ORDER BY sort LIMIT 1) AS staff_id
+         FROM appointments a JOIN customers c ON c.id = a.customer_id
+        WHERE a.salon_id = $1 AND a.status = 'completed' ORDER BY a.ends_at DESC LIMIT 9`, [demo.id]);
+    const words: [number, string | null, string | null][] = [
+      [5, "Best colour I've ever had. Priya listened to exactly what I wanted and the toner is perfect.", "Thank you so much! See you in 8 weeks."],
+      [5, "Lovely relaxed salon, really easy to book online and they sent a reminder the day before.", null],
+      [4, "Great cut, running about 10 minutes late but worth the wait.", "Sorry about the wait, and thanks for your patience!"],
+      [5, null, null],
+      [5, "Friendly team, fair prices and my hair has never felt healthier.", null],
+      [5, "Booked at 10pm for the next morning, so handy.", null],
+      [4, "Really happy with my balayage.", null],
+      [5, null, null],
+      [5, "Five stars, would recommend to anyone in Leeds.", null],
+    ];
+    for (const [i, a] of done.entries()) {
+      const [rating, comment, reply] = words[i % words.length];
+      await system.query(
+        `INSERT INTO reviews (salon_id, appointment_id, customer_id, staff_id, rating, comment, author_name, reply, replied_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $8::text IS NULL THEN NULL ELSE $9::timestamptz + interval '1 day' END, $9::timestamptz + interval '3 hours')
+         ON CONFLICT (appointment_id) DO NOTHING`,
+        [demo.id, a.id, a.customer_id, a.staff_id, rating, comment, publicName(a.first_name, a.last_name), reply, a.ends_at]);
+    }
+  }
 }
 
 main().then(() => closePools()).catch(async (e) => { console.error(e); await closePools(); process.exit(1); });

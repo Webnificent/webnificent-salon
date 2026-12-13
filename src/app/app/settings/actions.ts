@@ -194,3 +194,16 @@ export async function saveTemplateAction(_: ActionState, f: FormData): Promise<A
     return { ok: "Template saved." };
   });
 }
+
+export async function saveListingAction(_: ActionState, f: FormData): Promise<ActionState> {
+  return safe(async () => {
+    const ctx = await salonAction("settings.manage");
+    const listed = bool(f, "listed");
+    const city = str(f, "city").replace(/\s+/g, " ").slice(0, 60);
+    const about = str(f, "listing_about").slice(0, 600);
+    if (listed && city.length < 2) throw new UserError("Add your town or city so clients nearby can find you.");
+    await ctx.db((db) => db.query(`UPDATE salons SET listed = $1, city = $2, listing_about = $3 WHERE id = app_salon_id()`, [listed, city || null, about || null]));
+    revalidatePath("/app/booking-site");
+    return { ok: listed ? "You're listed in the Webnificent salon directory." : "Directory listing saved." };
+  });
+}

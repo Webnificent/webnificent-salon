@@ -5,10 +5,11 @@ export type PublicSalon = {
   id: string; name: string; slug: string; timezone: string; currency: string; brand_color: string;
   logo_url: string | null; tagline: string | null; address: string | null; phone: string | null; email: string | null;
   booking_enabled: boolean; subscription_status: string; trial_ends_at: Date | null; plan_code: string;
+  listing_about: string | null; city: string | null;
 };
 
 const COLS = `s.id, s.name, s.slug, s.timezone, s.currency, s.brand_color, s.logo_url, s.tagline, s.address, s.phone, s.email,
-  s.booking_enabled, s.subscription_status, s.trial_ends_at, s.plan_code`;
+  s.booking_enabled, s.subscription_status, s.trial_ends_at, s.plan_code, s.listing_about, s.city`;
 
 /** Tenant resolution for public pages: path slug, e.g. /sarahshair */
 export const salonBySlug = cache(async (slug: string) => {

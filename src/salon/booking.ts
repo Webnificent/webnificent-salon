@@ -129,6 +129,7 @@ export const bookingRequest = z.object({
   marketingEmail: z.boolean().default(false),
   marketingSms: z.boolean().default(false),
   acceptPolicy: z.literal(true, { message: "Please accept the booking policy" }),
+  referrer: z.enum(["directory"]).optional(),
 });
 
 /**
@@ -198,6 +199,7 @@ export async function createOnlineBooking(salonId: string, raw: unknown, opts: {
       holdMinutes: deposit > 0 ? 30 : 0,
       actor: { userId: opts.userId ?? null, label: `${req.firstName} (online)` },
     });
+    if (req.referrer) await db.query(`UPDATE appointments SET referrer = $2 WHERE id = $1`, [appt.id, req.referrer]);
     const token = (await db.one<{ manage_token: string }>(`SELECT manage_token FROM appointments WHERE id = $1`, [appt.id])).manage_token;
     let payUrl: string | null = null;
     if (deposit > 0) {

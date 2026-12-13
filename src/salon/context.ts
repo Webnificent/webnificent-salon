@@ -16,6 +16,7 @@ export type Salon = {
   reminder_hours: number; payments_enabled: boolean; sms_credits: number; extra_locations: number;
   stripe_account_id: string | null; stripe_charges_enabled: boolean; stripe_payouts_enabled: boolean;
   stripe_details_submitted: boolean; stripe_requirements_due: string[]; stripe_connected_at: Date | null;
+  listed: boolean; city: string | null; listing_about: string | null; review_requests: boolean;
 };
 
 export type SalonCtx = {

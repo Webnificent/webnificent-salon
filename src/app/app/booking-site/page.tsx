@@ -4,7 +4,8 @@ import { Badge, Card, Input, PageHeader } from "@/components/ui";
 import { requireSalon } from "@/salon/context";
 import { assertCan } from "@/core/rbac";
 import { appUrl } from "@/salon/notifications";
-import { addDomainAction, removeDomainAction, saveBrandingAction, verifyDomainAction } from "../settings/actions";
+import { addDomainAction, removeDomainAction, saveBrandingAction, saveListingAction, verifyDomainAction } from "../settings/actions";
+import { Checkbox, Textarea } from "@/components/ui";
 
 export const metadata = { title: "Booking site" };
 
@@ -15,6 +16,10 @@ export default async function BookingSite() {
   const url = `${appUrl()}/${s.slug}`;
   const domains = await ctx.db((db) => db.query<{ id: string; hostname: string; verify_token: string; verified_at: Date | null }>(`SELECT id, hostname, verify_token, verified_at FROM salon_domains ORDER BY created_at`));
   const platformHost = new URL(appUrl()).hostname;
+  const fromDirectory = await ctx.db((db) => db.one<{ n: number; newc: number }>(
+    `SELECT count(*)::int AS n,
+            count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM appointments b WHERE b.customer_id = a.customer_id AND b.created_at < a.created_at))::int AS newc
+       FROM appointments a WHERE a.referrer = 'directory' AND a.created_at > now() - interval '30 days'`));
   const iframe = `<iframe src="${appUrl()}/embed/${s.slug}" style="width:100%;min-height:720px;border:0" title="Book with ${s.name}"></iframe>`;
   const button = `<script src="${appUrl()}/widget.js" data-salon="${s.slug}" data-label="Book now" data-color="${s.brand_color}" async></script>`;
   return (
@@ -23,6 +28,19 @@ export default async function BookingSite() {
       <Card title="Your booking link">
         <input readOnly value={url} className="input font-mono" aria-label="Booking link" />
         <p className="mt-2 text-xs text-muted">Add it to Instagram, Facebook, TikTok, WhatsApp and your Google Business Profile. Bookings made here are commission-free.</p>
+      </Card>
+      <Card title={<span className="flex items-center gap-2">Webnificent salon directory {s.listed ? <Badge tone="green">Listed</Badge> : <Badge>Not listed</Badge>}</span>}>
+        <p className="mb-3 text-sm text-muted">
+          Get found by new clients searching for a salon near them on <Link href="/salons" target="_blank" className="link">{platformHost}/salons</Link>.
+          It&apos;s free, and bookings from the directory are commission-free too.
+        </p>
+        {s.listed && <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Last 30 days: {fromDirectory.n} booking{fromDirectory.n === 1 ? "" : "s"} from the directory, {fromDirectory.newc} from new clients.</p>}
+        <ActionForm action={saveListingAction} className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2"><Checkbox name="listed" defaultChecked={s.listed} label="List my salon in the directory" hint="Only salons taking online bookings are shown." /></div>
+          <Input label="Town or city" name="city" defaultValue={s.city ?? ""} placeholder="e.g. Leeds" />
+          <div className="sm:col-span-2"><Textarea label="About your salon" name="listing_about" defaultValue={s.listing_about ?? ""} maxLength={600} hint="A few lines for the directory: what you're known for, parking, accessibility." /></div>
+          <div className="sm:col-span-2"><Submit>Save listing</Submit></div>
+        </ActionForm>
       </Card>
       <Card title="Branding">
         <ActionForm action={saveBrandingAction} className="grid gap-4 sm:grid-cols-2">

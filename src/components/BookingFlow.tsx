@@ -22,6 +22,8 @@ export type BookingFlowProps = {
   allowGuest: boolean;
   user: { name: string; email: string; phone: string | null } | null;
   loginHref: string;
+  /** where the client found the salon (e.g. the Webnificent directory), recorded on the booking */
+  referrer?: "directory";
   book: (slug: string, payload: unknown) => Promise<{ error?: string; redirect?: string }>;
   /** reschedule mode: fixed services, returns chosen start */
   reschedule?: { token: string; serviceIds: string[]; staffId: string | null; onPick: (token: string, start: number) => Promise<{ error?: string; redirect?: string }> };
@@ -85,6 +87,7 @@ export function BookingFlow(p: BookingFlowProps) {
         firstName: String(form.get("firstName") ?? ""), lastName: String(form.get("lastName") ?? ""), email: String(form.get("email") ?? ""),
         phone: String(form.get("phone") ?? ""), notes: String(form.get("notes") ?? ""),
         marketingEmail: form.get("marketingEmail") === "on", marketingSms: form.get("marketingSms") === "on", acceptPolicy: form.get("acceptPolicy") === "on",
+        referrer: p.referrer,
       });
       if (r.error) { setError(r.error); if (/taken|available/.test(r.error)) { setSlot(null); setStep("time"); } }
       else if (r.redirect) window.location.href = r.redirect;

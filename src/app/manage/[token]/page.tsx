@@ -6,7 +6,10 @@ import { bookingMenu, canCustomerChange } from "@/salon/booking";
 import { STATUS_LABEL, type Status } from "@/salon/appointments";
 import { appointmentBalance } from "@/salon/payments";
 import { fmtDateTime, money } from "@/salon/time";
-import { manageCancelAction, manageRescheduleAction, payDepositAction } from "@/app/book-actions";
+import { manageCancelAction, manageRescheduleAction, payDepositAction, reviewAction } from "@/app/book-actions";
+import { ReviewForm } from "@/components/ReviewForm";
+import { Stars } from "@/components/Stars";
+import { canReview, reviewForAppointment } from "@/salon/reviews";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your booking", robots: { index: false } };
@@ -18,20 +21,20 @@ export default async function Manage({ params, searchParams }: { params: Promise
   const ref = await system.maybe<{ id: string; salon_id: string }>(`SELECT id, salon_id FROM appointments WHERE manage_token = $1`, [token]);
   if (!ref) notFound();
   const d = await withTenant(ref.salon_id, null, async (db) => {
-    const a = await db.one<{ ref: string; status: Status; starts_at: Date; deposit_pence: number; total_pence: number; first_name: string | null }>(
-      `SELECT a.ref, a.status, a.starts_at, a.deposit_pence, a.total_pence, c.first_name FROM appointments a LEFT JOIN customers c ON c.id = a.customer_id WHERE a.id = $1`, [ref.id]);
+    const a = await db.one<{ ref: string; status: Status; starts_at: Date; ends_at: Date; deposit_pence: number; total_pence: number; first_name: string | null }>(
+      `SELECT a.ref, a.status, a.starts_at, a.ends_at, a.deposit_pence, a.total_pence, c.first_name FROM appointments a LEFT JOIN customers c ON c.id = a.customer_id WHERE a.id = $1`, [ref.id]);
     const items = await db.query<{ service_name: string; staff: string; service_id: string; staff_id: string }>(
       `SELECT i.service_name, s.display_name AS staff, i.service_id, i.staff_id FROM appointment_items i JOIN staff s ON s.id = i.staff_id WHERE i.appointment_id = $1 ORDER BY i.sort`, [ref.id]);
     const salon = await db.one<{ name: string; slug: string; timezone: string; brand_color: string; phone: string | null; cancel_notice_hours: number; cancellation_policy: string | null; address: string | null }>(
       `SELECT name, slug, timezone, brand_color, phone, cancel_notice_hours, cancellation_policy, address FROM salons WHERE id = app_salon_id()`);
-    return { a, items, salon, balance: await appointmentBalance(db, ref.id) };
+    return { a, items, salon, balance: await appointmentBalance(db, ref.id), review: await reviewForAppointment(db, ref.id) };
   });
-  const { a, items, salon, balance } = d;
+  const { a, items, salon, balance, review } = d;
   const live = ["booked", "confirmed", "pending_payment"].includes(a.status);
   const canChange = live && canCustomerChange(a.starts_at, salon.cancel_notice_hours);
   const menu = live ? await bookingMenu(ref.salon_id) : null;
   const staffIds = [...new Set(items.map((i) => i.staff_id))];
-  const banner = sp.booked ? "You're booked in! A confirmation is on its way." : sp.paid ? "Thanks, your deposit is paid." : sp.moved ? "Your appointment has been moved." : sp.cancelled ? "Your appointment has been cancelled." : null;
+  const banner = sp.booked ? "You're booked in! A confirmation is on its way." : sp.paid ? "Thanks, your payment has been received." : sp.reviewed ? "Thank you for your review!" : sp.moved ? "Your appointment has been moved." : sp.cancelled ? "Your appointment has been cancelled." : null;
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -63,6 +66,16 @@ export default async function Manage({ params, searchParams }: { params: Promise
           />
         )}
         {live && !canChange && <p className="text-sm text-gray-600">Need to change or cancel? It's less than {salon.cancel_notice_hours} hours to go, so please contact the salon{salon.phone ? <> on <a href={`tel:${salon.phone}`} className="underline">{salon.phone}</a></> : ""}.</p>}
+        {review ? (
+          <div id="review" className="rounded-xl border border-gray-200 bg-white p-5 text-sm">
+            <p className="font-semibold">Your review</p>
+            <p className="mt-1"><Stars rating={review.rating} size="text-lg" /></p>
+            {review.comment && <p className="mt-1 text-gray-700">{review.comment}</p>}
+            {review.reply && <p className="mt-3 rounded-lg bg-gray-50 p-3 text-gray-700"><span className="font-medium">{salon.name} replied:</span> {review.reply}</p>}
+          </div>
+        ) : canReview(a) && (
+          <div id="review"><ReviewForm token={token} brand={salon.brand_color} staff={items[0]?.staff ?? null} submit={reviewAction} /></div>
+        )}
         {!live && <Link href={`/${salon.slug}`} className="block rounded-xl py-3 text-center text-sm font-semibold text-white" style={{ background: salon.brand_color }}>Book another appointment</Link>}
         {salon.cancellation_policy && <p className="text-xs text-gray-500">{salon.cancellation_policy}</p>}
       </main>
