@@ -8,6 +8,7 @@ import { BookingFlow } from "./BookingFlow";
 import { bookAction } from "@/app/book-actions";
 import { publicReviews } from "@/salon/reviews";
 import { Stars } from "./Stars";
+import { InstallApp } from "./InstallApp";
 import { fmtDate } from "@/salon/time";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -48,7 +49,10 @@ export async function SalonBookingPage({ salon, embed = false, basePath, referre
             {salon.address && <p className="mt-0.5 text-xs text-white/75">{salon.address}</p>}
             {reviews.n > 0 && <a href="#reviews" className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-xs font-semibold text-gray-900"><Stars rating={reviews.rating!} size="text-xs" /> {reviews.rating!.toFixed(1)} · {reviews.n} review{reviews.n === 1 ? "" : "s"}</a>}
           </div>
-          <Link href={`${basePath.replace(/\/$/, "")}/account`} className="hidden rounded-lg bg-white/15 px-3 py-1.5 text-sm font-medium hover:bg-white/25 sm:block">My bookings</Link>
+          <div className="flex flex-col items-end gap-2">
+            <Link href={`${basePath.replace(/\/$/, "")}/account`} className="hidden rounded-lg bg-white/15 px-3 py-1.5 text-sm font-medium hover:bg-white/25 sm:block">My bookings</Link>
+            <InstallApp salonName={salon.name} />
+          </div>
         </div>
       </header>
       <main className="mx-auto grid max-w-3xl gap-6 px-4 py-6">

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { system, withTenant } from "@/core/db";
@@ -8,11 +9,20 @@ import { appointmentBalance } from "@/salon/payments";
 import { fmtDateTime, money } from "@/salon/time";
 import { manageCancelAction, manageRescheduleAction, payDepositAction, reviewAction } from "@/app/book-actions";
 import { ReviewForm } from "@/components/ReviewForm";
+import { InstallApp } from "@/components/InstallApp";
 import { Stars } from "@/components/Stars";
 import { canReview, reviewForAppointment } from "@/salon/reviews";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Your booking", robots: { index: false } };
+/** Installable as the salon's own app, like its booking page. */
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const { token } = await params;
+  const base: Metadata = { title: "Your booking", robots: { index: false } };
+  if (!/^[0-9a-f]{36}$/.test(token)) return base;
+  const s = await system.maybe<{ slug: string; name: string }>(
+    `SELECT s.slug, s.name FROM appointments a JOIN salons s ON s.id = a.salon_id WHERE a.manage_token = $1`, [token]);
+  return s ? { ...base, manifest: `/${s.slug}/manifest.webmanifest`, appleWebApp: { capable: true, title: s.name }, icons: { apple: `/${s.slug}/app-icon?size=192` } } : base;
+}
 
 export default async function Manage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string>> }) {
   const { token } = await params;
@@ -77,6 +87,7 @@ export default async function Manage({ params, searchParams }: { params: Promise
           <div id="review"><ReviewForm token={token} brand={salon.brand_color} staff={items[0]?.staff ?? null} submit={reviewAction} /></div>
         )}
         {!live && <Link href={`/${salon.slug}`} className="block rounded-xl py-3 text-center text-sm font-semibold text-white" style={{ background: salon.brand_color }}>Book another appointment</Link>}
+        <InstallApp salonName={salon.name} variant="card" />
         {salon.cancellation_policy && <p className="text-xs text-gray-500">{salon.cancellation_policy}</p>}
       </main>
     </div>
