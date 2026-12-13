@@ -4,6 +4,7 @@ import { hashPassword } from "../src/core/auth/password";
 import { createSalonWithOwner } from "../src/salon/signup";
 import { createAppointment, planManualItems, setAppointmentStatus } from "../src/salon/appointments";
 import { recordPayment } from "../src/salon/payments";
+import { completeTestConnect } from "../src/salon/connect";
 
 /** Creates a super admin and a demo salon with team, services, clients and a week of bookings. */
 async function main() {
@@ -15,6 +16,7 @@ async function main() {
 
   if (await system.maybe(`SELECT 1 FROM salons WHERE slug = 'demo-studio'`)) {
     console.log("demo salon already exists");
+    await demoUpkeep();
     return;
   }
   const { salonId, userId } = await createSalonWithOwner({
@@ -79,7 +81,19 @@ async function main() {
     // backdate payments to their appointment days so reports look realistic
     await db.query(`UPDATE payments p SET created_at = a.ends_at FROM appointments a WHERE a.id = p.appointment_id`);
   });
+  await demoUpkeep();
   console.log(`Seeded.\n  Super admin: ${adminEmail} / ${adminPw}\n  Demo salon owner: owner@demo.test / Demo-salon-pass-1\n  Booking page: /demo-studio`);
+}
+
+/**
+ * Brings an existing demo salon up to date with newer features, so the live demo shows them
+ * without being re-created. Every step must be safe to run on each deploy.
+ */
+async function demoUpkeep() {
+  const demo = await system.maybe<{ id: string; stripe_account_id: string | null }>(`SELECT id, stripe_account_id FROM salons WHERE slug = 'demo-studio'`);
+  if (!demo) return;
+  // card payments: show the demo as connected (test mode only, never with live Stripe keys)
+  if (!process.env.STRIPE_SECRET_KEY && !demo.stripe_account_id) await completeTestConnect(demo.id);
 }
 
 main().then(() => closePools()).catch(async (e) => { console.error(e); await closePools(); process.exit(1); });

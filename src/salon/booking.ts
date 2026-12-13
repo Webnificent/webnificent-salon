@@ -5,25 +5,36 @@ import { resolveFeatures, subscriptionUsable } from "@/core/features";
 import { candidateStarts, computeSlots, loadDay, planAt, type Slot } from "./availability";
 import { createAppointment, rescheduleAppointment, setAppointmentStatus } from "./appointments";
 import { startOnlinePayment } from "./payments";
+import { canTakeCards } from "./connect";
+import { stripe } from "@/core/billing/stripe";
 import { dayStart } from "./time";
 
 export type BookingSalon = {
   id: string; name: string; slug: string; timezone: string; currency: string; slot_interval_min: number; booking_lead_min: number;
   booking_window_days: number; cancel_notice_hours: number; cancellation_policy: string | null; allow_guest_booking: boolean;
-  new_client_deposit_percent: number; booking_enabled: boolean; stripe_account_id: string | null; payments_enabled: boolean;
+  new_client_deposit_percent: number; booking_enabled: boolean; stripe_account_id: string | null; stripe_charges_enabled: boolean; payments_enabled: boolean;
   subscription_status: string; trial_ends_at: Date | null; features: Set<string>;
 };
 
 export async function bookingSalon(db: Db): Promise<BookingSalon> {
   const s = await db.one<Omit<BookingSalon, "features"> & { plan_code: string }>(
     `SELECT id, name, slug, timezone, currency, slot_interval_min, booking_lead_min, booking_window_days, cancel_notice_hours,
-            cancellation_policy, allow_guest_booking, new_client_deposit_percent, booking_enabled, stripe_account_id, payments_enabled,
+            cancellation_policy, allow_guest_booking, new_client_deposit_percent, booking_enabled, stripe_account_id, stripe_charges_enabled, payments_enabled,
             subscription_status, trial_ends_at, plan_code
        FROM salons WHERE id = app_salon_id()`,
   );
   const plan = await db.one<{ features: string[] }>(`SELECT features FROM plans WHERE code = $1`, [s.plan_code]);
   const ov = await db.query<{ feature: string; enabled: boolean }>(`SELECT feature, enabled FROM salon_feature_overrides`);
   return { ...s, features: resolveFeatures(plan.features, ov) };
+}
+
+/**
+ * Whether online deposits can be asked for. In test mode (no Stripe keys) they always work so the
+ * flow can be tried; live, the salon must have switched them on and finished Stripe setup.
+ */
+export function depositsLive(s: Pick<BookingSalon, "payments_enabled" | "stripe_account_id" | "stripe_charges_enabled">) {
+  if (!stripe()) return true;
+  return s.payments_enabled && canTakeCards(s);
 }
 
 export function onlineBookingOpen(s: BookingSalon) {
@@ -52,7 +63,10 @@ export async function bookingMenu(salonId: string) {
     const hours = await db.query<{ weekday: number; opens: string; closes: string }>(
       `SELECT weekday, to_char(opens,'HH24:MI') AS opens, to_char(closes,'HH24:MI') AS closes FROM opening_hours ORDER BY weekday, opens`,
     );
-    return { salon, services, staff, hours };
+    // don't promise a deposit step the salon can't take yet
+    const takesDeposits = salon.features.has("deposits") && salon.features.has("payments") && depositsLive(salon);
+    const shown = takesDeposits ? services : services.map((x) => ({ ...x, deposit_type: "none", deposit_value: 0 }));
+    return { salon, services: shown, staff, hours };
   });
 }
 
@@ -171,7 +185,7 @@ export async function createOnlineBooking(salonId: string, raw: unknown, opts: {
     const nc = svc.find((s) => s.new_clients_only);
     if (nc && !isNew) throw new UserError(`${nc.name} is for new clients only.`);
     const priced = slot.items.map((it) => ({ ...svc.find((s) => s.id === it.serviceId)!, price_pence: it.price_pence }));
-    const canTakeDeposit = salon.features.has("deposits") && salon.features.has("payments") && (salon.payments_enabled || !process.env.STRIPE_SECRET_KEY);
+    const canTakeDeposit = salon.features.has("deposits") && salon.features.has("payments") && depositsLive(salon);
     const deposit = canTakeDeposit ? depositFor(priced, salon.new_client_deposit_percent, isNew) : 0;
 
     const appt = await createAppointment(db, {

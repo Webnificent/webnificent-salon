@@ -8,7 +8,8 @@ import { appointmentDetail, STATUS_LABEL } from "@/salon/appointments";
 import { appointmentBalance, KIND_LABEL, METHOD_LABEL } from "@/salon/payments";
 import { fmtDateTime, fmtTime, money } from "@/salon/time";
 import { appUrl } from "@/salon/notifications";
-import { discountAction, refundAction, rescheduleFormAction, setStatusAction, takePaymentAction, updateNotesAction } from "../actions";
+import { depositsLive } from "@/salon/booking";
+import { paymentLinkAction, discountAction, refundAction, rescheduleFormAction, setStatusAction, takePaymentAction, updateNotesAction } from "../actions";
 
 export const metadata = { title: "Appointment" };
 
@@ -94,6 +95,16 @@ export default async function AppointmentPage({ params, searchParams }: { params
                   <p className="text-xs text-muted sm:col-span-4">Split a bill by taking several payments with different methods.</p>
                 </ActionForm>
               ) : <p className="text-sm text-emerald-700">Fully paid.</p>}
+              {balance.outstanding > 0 && a.customer_id && a.status !== "cancelled" && a.status !== "no_show" && (
+                depositsLive(ctx.salon) ? (
+                  <ActionForm action={paymentLinkAction} className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+                    <input type="hidden" name="id" value={a.id} />
+                    <span className="text-sm">Let the client pay {money(balance.outstanding)} by card from their phone:</span>
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="send" defaultChecked className="accent-[#0e6b6b]" /> Email/text it to them</label>
+                    <Submit className="btn-secondary btn-sm">Create card payment link</Submit>
+                  </ActionForm>
+                ) : <p className="mt-4 border-t border-line pt-4 text-xs text-muted">Want clients to pay by card online? <Link href="/app/settings#payments" className="underline">Set up card payments</Link>.</p>
+              )}
               <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
                 <ActionForm action={discountAction} className="flex items-end gap-2">
                   <input type="hidden" name="id" value={a.id} />

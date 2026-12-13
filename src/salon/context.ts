@@ -14,6 +14,8 @@ export type Salon = {
   cancel_notice_hours: number; cancellation_policy: string | null; allow_guest_booking: boolean;
   new_client_deposit_percent: number; no_show_fee_percent: number; email_reminders: boolean; sms_reminders: boolean;
   reminder_hours: number; payments_enabled: boolean; sms_credits: number; extra_locations: number;
+  stripe_account_id: string | null; stripe_charges_enabled: boolean; stripe_payouts_enabled: boolean;
+  stripe_details_submitted: boolean; stripe_requirements_due: string[]; stripe_connected_at: Date | null;
 };
 
 export type SalonCtx = {

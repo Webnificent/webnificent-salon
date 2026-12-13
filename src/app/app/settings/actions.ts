@@ -8,6 +8,9 @@ import { isUniqueViolation } from "@/core/db";
 import { UserError } from "@/core/errors";
 import { audit } from "@/core/audit";
 import { salonAction } from "@/salon/context";
+import { canTakeCards, completeTestConnect, resetTestConnect } from "@/salon/connect";
+import { system } from "@/core/db";
+import { redirect } from "next/navigation";
 import { DEFAULT_TEMPLATES, type TemplateKey } from "@/salon/notifications";
 
 const tzs = new Set(Intl.supportedValuesOf("timeZone"));
@@ -87,9 +90,33 @@ export async function saveNotificationSettingsAction(_: ActionState, f: FormData
 export async function savePaymentsAction(_: ActionState, f: FormData): Promise<ActionState> {
   return safe(async () => {
     const ctx = await salonAction("settings.manage", "payments");
-    await ctx.db((db) => db.query(`UPDATE salons SET payments_enabled=$1 WHERE id = app_salon_id()`, [bool(f, "payments_enabled")]));
+    const on = bool(f, "payments_enabled");
+    if (on && !canTakeCards(ctx.salon)) throw new UserError("Finish setting up card payments with Stripe first.");
+    await ctx.db((db) => db.query(`UPDATE salons SET payments_enabled=$1 WHERE id = app_salon_id()`, [on]));
     revalidatePath("/app/settings");
     return { ok: "Saved." };
+  });
+}
+
+/** Test mode: the pretend Stripe sign-up page's "Finish setup" button. */
+export async function finishTestConnectAction(_: ActionState): Promise<ActionState> {
+  const r = await safe(async () => {
+    const ctx = await salonAction("billing.manage", "payments");
+    await completeTestConnect(ctx.salon.id);
+    await audit(system, { salonId: ctx.salon.id, actorUserId: ctx.user.userId, action: "payments.connect_test" });
+  });
+  if (r?.error) return r;
+  revalidatePath("/app", "layout");
+  redirect("/app/settings?payments=back#payments");
+}
+
+/** Test mode: undo the pretend sign-up so it can be tried again. */
+export async function resetTestConnectAction(_: ActionState): Promise<ActionState> {
+  return safe(async () => {
+    const ctx = await salonAction("billing.manage", "payments");
+    await resetTestConnect(ctx.salon.id);
+    revalidatePath("/app/settings");
+    return { ok: "Test card payment setup removed." };
   });
 }
 

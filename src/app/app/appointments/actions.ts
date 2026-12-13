@@ -8,8 +8,10 @@ import { type ActionState, int, pence, safe, str, bool } from "@/core/action";
 import type { Db } from "@/core/db";
 import { ForbiddenError, UserError } from "@/core/errors";
 import { salonAction, type SalonCtx } from "@/salon/context";
-import { createAppointment, planManualItems, rescheduleAppointment, setAppointmentStatus, type Status, STATUSES } from "@/salon/appointments";
-import { appointmentBalance, applyDiscount, recordPayment, refundPayment } from "@/salon/payments";
+import { logEvent, createAppointment, planManualItems, rescheduleAppointment, setAppointmentStatus, type Status, STATUSES } from "@/salon/appointments";
+import { appointmentBalance, applyDiscount, recordPayment, refundPayment, startOnlinePayment } from "@/salon/payments";
+import { depositsLive } from "@/salon/booking";
+import { money } from "@/salon/time";
 import { queueAppointmentNotice } from "@/salon/notifications";
 import { audit } from "@/core/audit";
 
@@ -167,6 +169,32 @@ export async function takePaymentAction(_: ActionState, f: FormData): Promise<Ac
     });
     revalidatePath(`/app/appointments/${id}`);
     return { ok: "Payment recorded." };
+  });
+}
+
+/** Create a secure card payment link for what's left to pay, and send it to the client. */
+export async function paymentLinkAction(_: ActionState, f: FormData): Promise<ActionState> {
+  return safe(async () => {
+    const ctx = await salonAction("payments.take", "payments");
+    if (!depositsLive(ctx.salon)) throw new UserError("Set up card payments in Settings first.");
+    const id = str(f, "id");
+    const url = await ctx.db(async (db) => {
+      const bal = await appointmentBalance(db, id);
+      if (bal.outstanding <= 0) throw new UserError("Nothing left to pay.");
+      const a = await db.one<{ manage_token: string; email: string | null; phone: string | null; customer_id: string | null }>(
+        `SELECT a.manage_token, c.email, c.phone, a.customer_id FROM appointments a LEFT JOIN customers c ON c.id = a.customer_id WHERE a.id = $1`, [id]);
+      if (!a.customer_id) throw new UserError("Add a client to this appointment first.");
+      await db.query(`UPDATE payments SET status = 'cancelled' WHERE appointment_id = $1 AND status = 'pending' AND kind = 'payment'`, [id]);
+      const link = await startOnlinePayment(db, {
+        appointmentId: id, amountPence: bal.outstanding, kind: "payment", salonName: ctx.salon.name, currency: ctx.salon.currency,
+        stripeAccountId: ctx.salon.stripe_account_id, customerEmail: a.email, returnPath: `/manage/${a.manage_token}`,
+      });
+      if (bool(f, "send")) await queueAppointmentNotice(db, id, "payment_request", { extra: { pay_url: link, amount: money(bal.outstanding, ctx.salon.currency) } });
+      await logEvent(db, id, actorOf(ctx), "payment_link", { amount: bal.outstanding });
+      return link;
+    });
+    revalidatePath(`/app/appointments/${id}`);
+    return { ok: `${bool(f, "send") ? "Payment link sent to the client. " : ""}Link: ${url}` };
   });
 }
 

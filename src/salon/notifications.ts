@@ -11,6 +11,7 @@ export type TemplateKey =
   | "booking_cancelled"
   | "deposit_request"
   | "payment_receipt"
+  | "payment_request"
   | "waitlist_offer";
 
 type Tpl = { subject?: string; body: string };
@@ -61,6 +62,14 @@ export const DEFAULT_TEMPLATES: Record<TemplateKey, { email: Tpl; sms?: Tpl; lab
       subject: "Receipt from {{salon}}",
       body: "Hi {{first_name}},\n\nThank you for your payment of {{amount}}.\n\nAppointment: {{date}} at {{time}}\n{{services}}\nRef: {{ref}}\n{{vat_line}}\n\n{{salon}}",
     },
+  },
+  payment_request: {
+    label: "Card payment link",
+    email: {
+      subject: "Payment for your appointment at {{salon}}",
+      body: "Hi {{first_name}},\n\nYou can pay {{amount}} for your appointment on {{date}} at {{time}} securely by card here:\n{{pay_url}}\n\nThank you,\n{{salon}}",
+    },
+    sms: { body: "{{salon}}: pay {{amount}} for your appointment by card here: {{pay_url}}" },
   },
   waitlist_offer: {
     label: "Waitlist opening",
