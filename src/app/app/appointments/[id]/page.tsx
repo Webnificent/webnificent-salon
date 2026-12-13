@@ -9,6 +9,8 @@ import { appointmentBalance, KIND_LABEL, METHOD_LABEL } from "@/salon/payments";
 import { fmtDateTime, fmtTime, money } from "@/salon/time";
 import { appUrl } from "@/salon/notifications";
 import { depositsLive } from "@/salon/booking";
+import { productSalesFor } from "@/salon/stock";
+import { sellProductAction, unsellProductAction } from "../../stock/actions";
 import { paymentLinkAction, discountAction, refundAction, rescheduleFormAction, setStatusAction, takePaymentAction, updateNotesAction } from "../actions";
 
 export const metadata = { title: "Appointment" };
@@ -33,10 +35,16 @@ export default async function AppointmentPage({ params, searchParams }: { params
   const data = await ctx.db(async (db) => {
     const a = await appointmentDetail(db, id);
     if (!a) return null;
-    return { a, balance: await appointmentBalance(db, id), staff: await db.query<{ id: string; display_name: string }>(`SELECT id, display_name FROM staff WHERE active ORDER BY sort`) };
+    const stock = ctx.features.has("stock");
+    return {
+      a, balance: await appointmentBalance(db, id), staff: await db.query<{ id: string; display_name: string }>(`SELECT id, display_name FROM staff WHERE active ORDER BY sort`),
+      sold: stock ? await productSalesFor(db, id) : [],
+      products: stock ? await db.query<{ id: string; name: string; price_pence: number; stock_qty: number }>(
+        `SELECT id, name, price_pence, stock_qty FROM products WHERE active AND kind = 'retail' AND stock_qty > 0 ORDER BY name`) : [],
+    };
   });
   if (!data) notFound();
-  const { a, balance, staff } = data;
+  const { a, balance, staff, sold, products } = data;
   const start = DateTime.fromJSDate(a.starts_at, { zone: tz });
   const canEdit = ctx.can("diary.manage_all") || a.items.every((i) => i.staff_id === ctx.staffId);
   const live = !["cancelled", "no_show", "completed"].includes(a.status);
@@ -70,6 +78,19 @@ export default async function AppointmentPage({ params, searchParams }: { params
                 ))}
               </tbody>
             </table>
+            {sold.length > 0 && (
+              <ul className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
+                {sold.map((x) => (
+                  <li key={x.id} className="flex items-center justify-between gap-2">
+                    <span>{x.qty} × {x.name}</span>
+                    <span className="flex items-center gap-2">{money(x.qty * x.unit_price_pence)}
+                      {ctx.can("payments.take") && live && (
+                        <ActionForm action={unsellProductAction}><input type="hidden" name="id" value={a.id} /><input type="hidden" name="movementId" value={x.id} /><Submit className="btn-ghost btn-sm" pendingText="…">Remove</Submit></ActionForm>
+                      )}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="mt-3 space-y-1 text-sm">
               <div className="flex justify-between"><span className="text-muted">Subtotal</span><span>{money(a.total_pence)}</span></div>
               {a.discount_pence > 0 && <div className="flex justify-between"><span className="text-muted">Discount</span><span>−{money(a.discount_pence)}</span></div>}
@@ -104,6 +125,18 @@ export default async function AppointmentPage({ params, searchParams }: { params
                     <Submit className="btn-secondary btn-sm">Create card payment link</Submit>
                   </ActionForm>
                 ) : <p className="mt-4 border-t border-line pt-4 text-xs text-muted">Want clients to pay by card online? <Link href="/app/settings#payments" className="underline">Set up card payments</Link>.</p>
+              )}
+              {ctx.features.has("stock") && a.status !== "cancelled" && a.status !== "no_show" && (
+                <ActionForm action={sellProductAction} resetOnSuccess className="mt-4 flex flex-wrap items-end gap-2 border-t border-line pt-4">
+                  <input type="hidden" name="id" value={a.id} />
+                  <div className="min-w-48 flex-1"><label className="label">Sell a product</label>
+                    <select name="productId" className="input" required defaultValue="">
+                      <option value="" disabled>{products.length ? "Choose a product…" : "No retail products in stock"}</option>
+                      {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {money(p.price_pence)} ({p.stock_qty} left)</option>)}
+                    </select></div>
+                  <div><label className="label">Qty</label><input name="qty" type="number" min={1} max={20} defaultValue={1} className="input w-20" /></div>
+                  <Submit className="btn-secondary">Add to bill</Submit>
+                </ActionForm>
               )}
               <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
                 <ActionForm action={discountAction} className="flex items-end gap-2">

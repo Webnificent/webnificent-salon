@@ -6,6 +6,7 @@ import { createAppointment, planManualItems, setAppointmentStatus } from "../src
 import { recordPayment } from "../src/salon/payments";
 import { completeTestConnect } from "../src/salon/connect";
 import { publicName } from "../src/salon/reviews";
+import { saveProduct } from "../src/salon/stock";
 
 /** Creates a super admin and a demo salon with team, services, clients and a week of bookings. */
 async function main() {
@@ -100,6 +101,26 @@ async function demoUpkeep() {
     `UPDATE salons SET listed = true, city = 'Leeds',
             listing_about = COALESCE(listing_about, 'Award-winning colour team in central Leeds. Balayage, lived-in blondes and precision cuts. Step-free access, 2 minutes from the station.')
       WHERE id = $1 AND city IS NULL`, [demo.id]);
+  // stock control: switch it on for the demo and add a shelf of products
+  await system.query(`INSERT INTO salon_feature_overrides (salon_id, feature, enabled) VALUES ($1, 'stock', true) ON CONFLICT DO NOTHING`, [demo.id]);
+  if (!(await system.maybe(`SELECT 1 FROM products WHERE salon_id = $1`, [demo.id]))) {
+    const owner = await system.one<{ user_id: string }>(`SELECT user_id FROM memberships WHERE salon_id = $1 AND role = 'owner' LIMIT 1`, [demo.id]);
+    await withTenant(demo.id, owner.user_id, async (db) => {
+      const shelf: [string, string, "retail" | "professional", number, number, number, number][] = [
+        ["Repair shampoo 250ml", "Olaplex", "retail", 1400, 2800, 9, 3],
+        ["Bond conditioner 250ml", "Olaplex", "retail", 1400, 2800, 2, 3],
+        ["Heat protect spray 200ml", "Kérastase", "retail", 1100, 2400, 6, 2],
+        ["Curl cream 150ml", "Bumble and bumble", "retail", 1000, 2200, 4, 2],
+        ["Purple toning shampoo 300ml", "Fudge", "retail", 600, 1500, 1, 2],
+        ["Permanent colour 60ml 7.1", "Wella Koleston", "professional", 650, 0, 14, 6],
+        ["Developer 6% 1L", "Wella Welloxon", "professional", 900, 0, 3, 2],
+        ["Foils 100m roll", "Procare", "professional", 1200, 0, 5, 2],
+      ];
+      for (const [name, brand, kind, cost, price, qty, reorder] of shelf) {
+        await saveProduct(db, null, { name, brand, barcode: "", kind, cost_pence: cost, price_pence: price, reorder_level: reorder }, { qty, userId: owner.user_id });
+      }
+    });
+  }
   // verified reviews on some completed visits
   if (!(await system.maybe(`SELECT 1 FROM reviews WHERE salon_id = $1`, [demo.id]))) {
     const done = await system.query<{ id: string; customer_id: string; first_name: string; last_name: string | null; staff_id: string; ends_at: Date }>(
