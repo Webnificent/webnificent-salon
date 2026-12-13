@@ -21,8 +21,8 @@ export async function generateViewport({ params }: { params: Promise<{ slug: str
   return salon ? { themeColor: salon.brand_color } : {};
 }
 
-export default async function SalonPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ from?: string }> }) {
+export default async function SalonPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ from?: string; offer?: string }> }) {
   const { slug } = await params;
-  const { from } = await searchParams;
-  return <SalonBookingPage salon={await salonBySlug(slug)} basePath={`/${slug}`} referrer={from === "directory" ? "directory" : undefined} />;
+  const { from, offer } = await searchParams;
+  return <SalonBookingPage salon={await salonBySlug(slug)} basePath={`/${slug}`} referrer={from === "directory" ? "directory" : undefined} offerCode={offer} />;
 }

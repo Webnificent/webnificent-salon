@@ -9,9 +9,11 @@ const FEATURES = [
   ["Smart diary", "Day, week and month views with drag-and-drop, colour processing time, breaks, holidays and double-booking protection built in."],
   ["Online booking 24/7", "Your own booking page, a button for your website and Instagram, real-time availability and deposits to stop no-shows."],
   ["Clients that come back", "Full client history, allergies, notes, spend and visit tracking, with GDPR export and deletion tools."],
-  ["Payments & checkout", "Deposits online, card or cash in the salon, split bills, refunds and end-of-day totals that add up."],
+  ["Payments & checkout", "Self-serve card payments paid straight to your bank, deposits, card payment links, retail stock, split bills and refunds."],
   ["Automatic reminders", "Confirmations, reminders and change notices by email and text, sent for you."],
   ["Get found by new clients", "A free listing in the Webnificent salon directory, with verified reviews from real clients on your booking page."],
+  ["Your own client app", "Clients add your salon to their phone's home screen in one tap: your name, your colours, booking always to hand."],
+  ["Marketing that fills gaps", "Offer codes, email and text campaigns, and automatic \"we miss you\" and birthday messages to clients who opted in."],
   ["Your whole team", "Rotas, working hours, holidays, individual diaries and the right access for every role."],
 ];
 

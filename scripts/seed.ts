@@ -121,6 +121,13 @@ async function demoUpkeep() {
       }
     });
   }
+  // marketing: a welcome offer and the "we miss you" email switched on
+  if (!(await system.maybe(`SELECT 1 FROM offers WHERE salon_id = $1`, [demo.id]))) {
+    await system.query(
+      `INSERT INTO offers (salon_id, code, description, kind, value, new_clients_only) VALUES ($1, 'WELCOME10', 'First visit offer', 'percent', 10, true)`, [demo.id]);
+    await system.query(`INSERT INTO offers (salon_id, code, description, kind, value, min_spend_pence) VALUES ($1, 'COMEBACK', 'We miss you', 'fixed', 1000, 4000)`, [demo.id]);
+    await system.query(`UPDATE salons SET winback_enabled = true, winback_offer_id = (SELECT id FROM offers WHERE salon_id = $1 AND code = 'COMEBACK') WHERE id = $1`, [demo.id]);
+  }
   // verified reviews on some completed visits
   if (!(await system.maybe(`SELECT 1 FROM reviews WHERE salon_id = $1`, [demo.id]))) {
     const done = await system.query<{ id: string; customer_id: string; first_name: string; last_name: string | null; staff_id: string; ends_at: Date }>(

@@ -14,7 +14,7 @@ import { fmtDate } from "@/salon/time";
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** Public booking page shared by /{slug}, custom domains and the embeddable widget. */
-export async function SalonBookingPage({ salon, embed = false, basePath, referrer }: { salon: PublicSalon | null; embed?: boolean; basePath: string; referrer?: "directory" }) {
+export async function SalonBookingPage({ salon, embed = false, basePath, referrer, offerCode }: { salon: PublicSalon | null; embed?: boolean; basePath: string; referrer?: "directory"; offerCode?: string }) {
   if (!salon) notFound();
   const menu = await bookingMenu(salon.id);
   const s = await getSession();
@@ -27,6 +27,7 @@ export async function SalonBookingPage({ salon, embed = false, basePath, referre
       slug={salon.slug} salonName={salon.name} tz={salon.timezone} brand={brand} services={menu.services} staff={menu.staff}
       windowDays={menu.salon.booking_window_days} policy={menu.salon.cancellation_policy} allowGuest={menu.salon.allow_guest_booking}
       user={user} loginHref={`/login?next=${encodeURIComponent(basePath)}`} book={bookAction} referrer={referrer}
+      offers={{ enabled: menu.salon.features.has("marketing"), code: offerCode && /^[A-Za-z0-9_-]{3,24}$/.test(offerCode) ? offerCode : undefined }}
     />
   ) : (
     <div className="rounded-xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-600">

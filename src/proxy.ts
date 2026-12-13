@@ -20,7 +20,7 @@ export function proxy(req: NextRequest) {
     url.pathname = `/domain/${encodeURIComponent(host)}`;
     return NextResponse.rewrite(url);
   }
-  const allowed = ["/manage/", "/pay/", "/api/book/", "/_next/", "/login", "/icon", "/favicon", "/manifest", "/widget.js", "/verify-email/", "/sw.js", "/offline.html"];
+  const allowed = ["/manage/", "/pay/", "/api/book/", "/_next/", "/login", "/icon", "/favicon", "/manifest", "/widget.js", "/verify-email/", "/sw.js", "/offline.html", "/unsubscribe/"];
   if (allowed.some((p) => pathname.startsWith(p)) || /^\/[a-z0-9-]+(\/account|\/manifest\.webmanifest|\/app-icon)?$/.test(pathname)) return NextResponse.next();
   const url = req.nextUrl.clone();
   url.pathname = "/";

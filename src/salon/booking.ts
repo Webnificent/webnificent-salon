@@ -6,6 +6,7 @@ import { candidateStarts, computeSlots, loadDay, planAt, type Slot } from "./ava
 import { createAppointment, rescheduleAppointment, setAppointmentStatus } from "./appointments";
 import { startOnlinePayment } from "./payments";
 import { canTakeCards } from "./connect";
+import { findOffer, offerDiscount, type Offer } from "./marketing";
 import { stripe } from "@/core/billing/stripe";
 import { dayStart } from "./time";
 
@@ -130,6 +131,7 @@ export const bookingRequest = z.object({
   marketingSms: z.boolean().default(false),
   acceptPolicy: z.literal(true, { message: "Please accept the booking policy" }),
   referrer: z.enum(["directory"]).optional(),
+  offerCode: z.string().trim().max(24).optional().default(""),
 });
 
 /**
@@ -186,8 +188,20 @@ export async function createOnlineBooking(salonId: string, raw: unknown, opts: {
     const nc = svc.find((s) => s.new_clients_only);
     if (nc && !isNew) throw new UserError(`${nc.name} is for new clients only.`);
     const priced = slot.items.map((it) => ({ ...svc.find((s) => s.id === it.serviceId)!, price_pence: it.price_pence }));
+    // offer code: checked before anything is booked so the client can fix a typo
+    let offer: Offer | null = null;
+    let offerPence = 0;
+    if (req.offerCode && salon.features.has("marketing")) {
+      offer = await findOffer(db, req.offerCode);
+      if (!offer) throw new UserError("That offer code isn't recognised.");
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: salon.timezone });
+      const r = offerDiscount(offer, slot.items.reduce((a, it) => a + it.price_pence, 0), isNew, today);
+      if ("error" in r) throw new UserError(r.error);
+      offerPence = r.pence;
+    }
     const canTakeDeposit = salon.features.has("deposits") && salon.features.has("payments") && depositsLive(salon);
-    const deposit = canTakeDeposit ? depositFor(priced, salon.new_client_deposit_percent, isNew) : 0;
+    const fullPrice = slot.items.reduce((a, it) => a + it.price_pence, 0);
+    const deposit = canTakeDeposit ? Math.min(depositFor(priced, salon.new_client_deposit_percent, isNew), fullPrice - offerPence) : 0;
 
     const appt = await createAppointment(db, {
       customerId: customer!.id,
@@ -200,6 +214,10 @@ export async function createOnlineBooking(salonId: string, raw: unknown, opts: {
       actor: { userId: opts.userId ?? null, label: `${req.firstName} (online)` },
     });
     if (req.referrer) await db.query(`UPDATE appointments SET referrer = $2 WHERE id = $1`, [appt.id, req.referrer]);
+    if (offer && offerPence > 0) {
+      await db.query(`UPDATE appointments SET discount_pence = $2, offer_id = $3 WHERE id = $1`, [appt.id, offerPence, offer.id]);
+      await db.query(`UPDATE offers SET uses = uses + 1 WHERE id = $1`, [offer.id]);
+    }
     const token = (await db.one<{ manage_token: string }>(`SELECT manage_token FROM appointments WHERE id = $1`, [appt.id])).manage_token;
     let payUrl: string | null = null;
     if (deposit > 0) {
